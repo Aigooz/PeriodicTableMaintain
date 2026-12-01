@@ -1,0 +1,976 @@
+{
+  "metadata": {
+    "sources": [
+      {
+        "name": "Periodic-Table-JSON",
+        "creator": "Bowserinator and contributors",
+        "url": "https://raw.githubusercontent.com/Bowserinator/Periodic-Table-JSON/a4859536499c2cb7ddf2666d8273e4ec98084d0a/PeriodicTableJSON.json",
+        "revision": "a4859536499c2cb7ddf2666d8273e4ec98084d0a",
+        "license": "CC BY-SA 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/"
+      },
+      {
+        "name": "Wikimedia Commons",
+        "url": "https://commons.wikimedia.org/",
+        "license": "Per-image; see each element license field"
+      },
+      {
+        "name": "Images of Elements",
+        "url": "https://images-of-elements.com/",
+        "license": "CC BY 3.0 Unported",
+        "licenseUrl": "https://creativecommons.org/licenses/by/3.0/"
+      },
+      {
+        "name": "wsrv.nl image cache",
+        "url": "https://wsrv.nl/",
+        "note": "Transport fallback for inaccessible canonical Wikimedia image URLs; no independent authorship."
+      }
+    ]
+  },
+  "elements": [
+    {
+      "atomicNumber": 1,
+      "assetPath": "images/elements/001.webp",
+      "title": "Vial of glowing ultrapure hydrogen, H2. Original size in cm: 1 x 5",
+      "attribution": "User:Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/hydrogen.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/d/d9/Hydrogenglow.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 2,
+      "assetPath": "images/elements/002.webp",
+      "title": "Vial of glowing ultrapure helium. Original size in cm: 1 x 5",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/helium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/0/00/Helium-glow.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 3,
+      "assetPath": "images/elements/003.webp",
+      "title": "0.5 Grams Lithium under Argon. Original size of the largest piece in cm: 0.3 x 4",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/lithium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/e/e2/0.5_grams_lithium_under_argon.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 4,
+      "assetPath": "images/elements/004.webp",
+      "title": "Beryllium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/beryllium.php; upstream image record: Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/beryllium.php",
+      "sourceUrl": "https://images-of-elements.com/s/beryllium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 5,
+      "assetPath": "images/elements/005.webp",
+      "title": "Pure Crystalline Boron, front and back side. Original size in cm: 2 x 3",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/boron.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Boron.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 6,
+      "assetPath": "images/elements/006.webp",
+      "title": "Element 6 - Carbon",
+      "attribution": "Texas Lane, CC BY-SA 4.0 <https://creativecommons.org/licenses/by-sa/4.0>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/6/68/Pure_Carbon.png",
+      "license": "CC BY-SA 4.0"
+    },
+    {
+      "atomicNumber": 7,
+      "assetPath": "images/elements/007.webp",
+      "title": "Nitrogen",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/nitrogen.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/nitrogen.php",
+      "sourceUrl": "https://images-of-elements.com/s/nitrogen.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 8,
+      "assetPath": "images/elements/008.webp",
+      "title": "Liquid Oxygen in a Beaker",
+      "attribution": "Staff Sgt. Nika Glover, U.S. Air Force, Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a0/Liquid_oxygen_in_a_beaker_%28cropped_and_retouched%29.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 9,
+      "assetPath": "images/elements/009.webp",
+      "title": "Liquid Fluorine at -196°C",
+      "attribution": "Fulvio314, CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/2/2c/Fluoro_liquido_a_-196%C2%B0C_1.jpg",
+      "license": "CC BY-SA 3.0"
+    },
+    {
+      "atomicNumber": 10,
+      "assetPath": "images/elements/010.webp",
+      "title": "Vial of Glowing Ultrapure neon. Original size in cm: 1 x 5",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/neon.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/f/f8/Neon-glow.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 11,
+      "assetPath": "images/elements/011.webp",
+      "title": "Sodium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/sodium.php; upstream image record: The original uploader was Dnn87 at English Wikipedia., CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/sodium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 12,
+      "assetPath": "images/elements/012.webp",
+      "title": "Magnesium crystals",
+      "attribution": "Warut Roonguthai, CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Magnesium_crystals.jpg",
+      "license": "CC BY-SA 3.0"
+    },
+    {
+      "atomicNumber": 13,
+      "assetPath": "images/elements/013.webp",
+      "title": "Aluminium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/aluminium.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/aluminium.php",
+      "sourceUrl": "https://images-of-elements.com/s/aluminium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 14,
+      "assetPath": "images/elements/014.webp",
+      "title": "Chunk of Ultrapure Silicon, 2 x 2 cm",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/silicon.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/2/2c/Silicon.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 15,
+      "assetPath": "images/elements/015.webp",
+      "title": "Purple Phosphorus",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/phosphorus.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/phosphorus.php",
+      "sourceUrl": "https://images-of-elements.com/s/phosphorus.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 16,
+      "assetPath": "images/elements/016.webp",
+      "title": "Native Sulfur From Russia",
+      "attribution": "James St. John, CC BY 2.0 <https://creativecommons.org/licenses/by/2.0>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/2/23/Native_sulfur_%28Vodinskoe_Deposit%3B_quarry_near_Samara%2C_Russia%29_9.jpg",
+      "license": "CC BY 2.0"
+    },
+    {
+      "atomicNumber": 17,
+      "assetPath": "images/elements/017.webp",
+      "title": "A Sample of Chlorine",
+      "attribution": "Benjah-bmm27, Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/9/9a/Chlorine-sample-flip.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 18,
+      "assetPath": "images/elements/018.webp",
+      "title": "Vial of glowing ultrapure argon. Original size in cm: 1 x 5",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/argon.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/5/53/Argon-glow.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 19,
+      "assetPath": "images/elements/019.webp",
+      "title": "Potassium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/potassium.php; upstream image record: Dnn87, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/potassium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 20,
+      "assetPath": "images/elements/020.webp",
+      "title": "Calcium Grains, grain size about 1 mm",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/calcium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/7/72/Calcium.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 21,
+      "assetPath": "images/elements/021.webp",
+      "title": "Scandium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/scandium.php; upstream image record: JanDerChemiker, CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/scandium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 22,
+      "assetPath": "images/elements/022.webp",
+      "title": "Titanium Crystal made with the van Arkel-de Booer Process. 87 grams, Original size in cm: 2.5 x 4",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/titanium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/e/ec/Titanium.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 23,
+      "assetPath": "images/elements/023.webp",
+      "title": "Pieces of Pure Vanadium with Oxide Layer",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/vanadium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/0/0a/Vanadium-pieces.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 24,
+      "assetPath": "images/elements/024.webp",
+      "title": "Piece of Chromium Metal",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/chromium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Chromium.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 25,
+      "assetPath": "images/elements/025.webp",
+      "title": "Manganese with crystals",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/manganese.php; upstream image record: W. Oelen, CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/manganese.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 26,
+      "assetPath": "images/elements/026.webp",
+      "title": "Fragments of an iron meteorite, about 92% iron. Original size of the single pieces in cm: 0.4 - 0.8",
+      "attribution": "Chemical ELements A Virtual Museum, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0> source: https://images-of-elements.com/iron.php",
+      "sourceUrl": "https://images-of-elements.com/iron-2.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 27,
+      "assetPath": "images/elements/027.webp",
+      "title": "Cobalt",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/cobalt.php; upstream image record: Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/cobalt.php",
+      "sourceUrl": "https://images-of-elements.com/s/cobalt.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 28,
+      "assetPath": "images/elements/028.webp",
+      "title": "Nickel Chunk",
+      "attribution": "Materialscientist at English Wikipedia, CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/5/57/Nickel_chunk.jpg",
+      "license": "CC BY-SA 3.0"
+    },
+    {
+      "atomicNumber": 29,
+      "assetPath": "images/elements/029.webp",
+      "title": "Macro of Native Copper about 1 ½ inches (4 cm) in size",
+      "attribution": "Native_Copper_Macro_Digon3.jpg: 'Jonathan Zander (Digon3)' derivative work: Materialscientist, CC BY-SA 2.5 <https://creativecommons.org/licenses/by-sa/2.5>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/f/f0/NatCopper.jpg",
+      "license": "CC BY-SA 2.5"
+    },
+    {
+      "atomicNumber": 30,
+      "assetPath": "images/elements/030.webp",
+      "title": "30 grams Zinc, front and back side. Original size in cm: 3",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/zinc.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Zinc_%2830_Zn%29.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 31,
+      "assetPath": "images/elements/031.webp",
+      "title": "Solid gallium, fresh and after some time (2 months) at room temperature",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/gallium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b1/Solid_gallium_%28Ga%29.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 32,
+      "assetPath": "images/elements/032.webp",
+      "title": "12 Grams Polycrystalline Germanium, 2*3 cm",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/germanium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/0/08/Polycrystalline-germanium.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 33,
+      "assetPath": "images/elements/033.webp",
+      "title": "Ultrapure Metallic Arsenic under Argon, 1 - 2 grams. Original size of each piece in cm: 0.5 x 1",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/arsenic.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/3/3b/Arsenic_%2833_As%29.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 34,
+      "assetPath": "images/elements/034.webp",
+      "title": "Selenium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/selenium.php; upstream image record: Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/selenium.php",
+      "sourceUrl": "https://images-of-elements.com/s/selenium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 35,
+      "assetPath": "images/elements/035.webp",
+      "title": "Bromine",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/bromine.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/bromine.php",
+      "sourceUrl": "https://images-of-elements.com/s/bromine.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 36,
+      "assetPath": "images/elements/036.webp",
+      "title": "Vial of Glowing Ultrapure Krypton. Original size in cm: 1 x 5.",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/krypton.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Krypton-glow.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 37,
+      "assetPath": "images/elements/037.webp",
+      "title": "Rubidium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/rubidium.php; upstream image record: Dnn87, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/rubidium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 38,
+      "assetPath": "images/elements/038.webp",
+      "title": "Strontium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/strontium.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/strontium.php",
+      "sourceUrl": "https://images-of-elements.com/s/strontium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 39,
+      "assetPath": "images/elements/039.webp",
+      "title": "Yttrium front",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/yttrium.php; upstream image record: Jan Anskeit, CC BY-SA 4.0 <https://creativecommons.org/licenses/by-sa/4.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/yttrium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 40,
+      "assetPath": "images/elements/040.webp",
+      "title": "Two pieces of Zirconium, 1 cm each.",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/zirconium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/1/1d/Zirconium-pieces.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 41,
+      "assetPath": "images/elements/041.webp",
+      "title": "Niobium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/niobium.php; upstream image record: Mauro Cateb, CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/niobium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 42,
+      "assetPath": "images/elements/042.webp",
+      "title": "Molybdenum crystal",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/molybdenum.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/molybdenum.php",
+      "sourceUrl": "https://images-of-elements.com/s/molybdenum.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 43,
+      "assetPath": "images/elements/043.webp",
+      "title": "Technetium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/technetium.php; upstream image record: GFDL, CC BY-SA 4.0 <https://creativecommons.org/licenses/by-sa/4.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/technetium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 44,
+      "assetPath": "images/elements/044.webp",
+      "title": "Ruthenium front",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/ruthenium.php; upstream image record: Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/ruthenium.php",
+      "sourceUrl": "https://images-of-elements.com/s/ruthenium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 45,
+      "assetPath": "images/elements/045.webp",
+      "title": "Pure Rhodium Bead, 1 gram. Original size in cm: 0.5",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/rhodium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/5/54/Rhodium_%28Rh%29.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 46,
+      "assetPath": "images/elements/046.webp",
+      "title": "Palladium Crystal, about 1 gram. Original size in cm: 0.5 x 1",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/palladium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/d/d7/Palladium_%2846_Pd%29.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 47,
+      "assetPath": "images/elements/047.webp",
+      "title": "Natural silver nugget, 1 cm long.",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: http://images-of-elements.com/silver.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Silver-nugget.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 48,
+      "assetPath": "images/elements/048.webp",
+      "title": "48 Cd Cadmium",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/cadmium.php",
+      "sourceUrl": "https://images-of-elements.com/cadmium-4.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 49,
+      "assetPath": "images/elements/049.webp",
+      "title": "1.5 x 1.5 cm liquid indium",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: http://images-of-elements.com/indium.php",
+      "sourceUrl": "https://images-of-elements.com/indium-2.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 50,
+      "assetPath": "images/elements/050.webp",
+      "title": "Tin blob",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/tin.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: http://images-of-elements.com/tin.php",
+      "sourceUrl": "https://images-of-elements.com/s/tin.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 51,
+      "assetPath": "images/elements/051.webp",
+      "title": "Antimony crystal, 2 grams, 1 cm",
+      "attribution": "Unknown authorUnknown author, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/antimony.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/5/5c/Antimony-4.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 52,
+      "assetPath": "images/elements/052.webp",
+      "title": "Metallic tellurium, diameter 3.5 cm",
+      "attribution": "Unknown authorUnknown author, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/tellurium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/c/c1/Tellurium2.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 53,
+      "assetPath": "images/elements/053.webp",
+      "title": "Iodine Sample",
+      "attribution": "Benjah-bmm27, Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Iodine-sample.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 54,
+      "assetPath": "images/elements/054.webp",
+      "title": "Xenon",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/xenon.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/xenon.php",
+      "sourceUrl": "https://images-of-elements.com/s/xenon.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 55,
+      "assetPath": "images/elements/055.webp",
+      "title": "Caesium 4 images",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/caesium.php; upstream image record: Dnn87 Contact email: Dnn87yahoo.dk, CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/caesium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 56,
+      "assetPath": "images/elements/056.webp",
+      "title": "Barium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/barium.php; upstream image record: Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/barium.php",
+      "sourceUrl": "https://images-of-elements.com/s/barium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 57,
+      "assetPath": "images/elements/057.webp",
+      "title": "1 cm Big Piece of Pure Lanthanum",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/lanthanum.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Lanthanum.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 58,
+      "assetPath": "images/elements/058.webp",
+      "title": "Cerium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/cerium.php; upstream image record: Jurii, CC BY 1.0 <https://creativecommons.org/licenses/by/1.0>, via Wikimedia Commons, source: https://images-of-elements.com/cerium.php",
+      "sourceUrl": "https://images-of-elements.com/s/cerium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 59,
+      "assetPath": "images/elements/059.webp",
+      "title": "1.5 Grams Praseodymium under Argon, 0.5 cm big pieces",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/praseodymium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/c/c7/Praseodymium.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 60,
+      "assetPath": "images/elements/060.webp",
+      "title": "Neodymium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/neodymium.php; upstream image record: Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/neodymium.php",
+      "sourceUrl": "https://images-of-elements.com/s/neodymium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 61,
+      "assetPath": "images/elements/061.webp",
+      "title": "Promethium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/promethium.php; upstream image record: Unknown authorUnknown author, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/promethium.php",
+      "sourceUrl": "https://images-of-elements.com/s/promethium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 62,
+      "assetPath": "images/elements/062.webp",
+      "title": "Ultrapure Sublimated Samarium, 2 grams. Original size in cm: 0.8 x 1.5",
+      "attribution": "Unknown authorUnknown author, CC BY 1.0 <https://creativecommons.org/licenses/by/1.0>, via Wikimedia Commons, source: https://images-of-elements.com/samarium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/8/88/Samarium-2.jpg",
+      "license": "CC BY 1.0"
+    },
+    {
+      "atomicNumber": 63,
+      "assetPath": "images/elements/063.webp",
+      "title": "Weakly Oxidized Europium, hence slightly yellowish. 1.5 grams, large piece 0.6 x 1.6 cm.",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/europium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/6/6a/Europium.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 64,
+      "assetPath": "images/elements/064.webp",
+      "title": "Pure (99.95%) Amorphous Gadolinium, about 12 grams, 2 × 1.5 × 0.5 cm, cast in acrylic glass",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/gadolinium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Gadolinium-2.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 65,
+      "assetPath": "images/elements/065.webp",
+      "title": "Pure Terbium, 3 grams. Original size: 1 cm",
+      "attribution": "Unknown authorUnknown author, CC BY 1.0 <https://creativecommons.org/licenses/by/1.0>, via Wikimedia Commons, source: https://images-of-elements.com/terbium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/9/9a/Terbium-2.jpg",
+      "license": "CC BY 1.0"
+    },
+    {
+      "atomicNumber": 66,
+      "assetPath": "images/elements/066.webp",
+      "title": "Pure Dysprosium Dendrites",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/dysprosium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/5/55/Dysprosium-2.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 67,
+      "assetPath": "images/elements/067.webp",
+      "title": "Ultrapure Holmium, 17 grams. Original size in cm: 1.5 x 2.5",
+      "attribution": "Unknown authorUnknown author, CC BY 1.0 <https://creativecommons.org/licenses/by/1.0>, via Wikimedia Commons, source: https://images-of-elements.com/holmium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/0/0a/Holmium2.jpg",
+      "license": "CC BY 1.0"
+    },
+    {
+      "atomicNumber": 68,
+      "assetPath": "images/elements/068.webp",
+      "title": "9.5 Gramms Pure Erbium, 2 x 2 cm",
+      "attribution": "Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/erbium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/2/2a/Erbium-2.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 69,
+      "assetPath": "images/elements/069.webp",
+      "title": "Thulium front",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/thulium.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/thulium.php",
+      "sourceUrl": "https://images-of-elements.com/s/thulium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 70,
+      "assetPath": "images/elements/070.webp",
+      "title": "Ytterbium, 0.5 x 1 cm",
+      "attribution": "Jurii, CC BY 1.0 <https://creativecommons.org/licenses/by/1.0>, via Wikimedia Commons, source: https://images-of-elements.com/ytterbium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/c/ce/Ytterbium-3.jpg",
+      "license": "CC BY 1.0"
+    },
+    {
+      "atomicNumber": 71,
+      "assetPath": "images/elements/071.webp",
+      "title": "Lutetium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/lutetium.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/lutetium.php",
+      "sourceUrl": "https://images-of-elements.com/s/lutetium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 72,
+      "assetPath": "images/elements/072.webp",
+      "title": "Hafnium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/hafnium.php; upstream image record: Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/hafnium.php",
+      "sourceUrl": "https://images-of-elements.com/s/hafnium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 73,
+      "assetPath": "images/elements/073.webp",
+      "title": "Tantalum",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/tantalum.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/tantalum.php",
+      "sourceUrl": "https://images-of-elements.com/s/tantalum.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 74,
+      "assetPath": "images/elements/074.webp",
+      "title": "Tungsten rod with oxidised surface, 80 grams. Original size in cm: 1.3 x 3",
+      "attribution": "Jurii, CC BY 1.0 <https://creativecommons.org/licenses/by/1.0>, via Wikimedia Commons, source: https://images-of-elements.com/tungsten.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Tungsten_rod_with_oxidised_surface.jpg",
+      "license": "CC BY 1.0"
+    },
+    {
+      "atomicNumber": 75,
+      "assetPath": "images/elements/075.webp",
+      "title": "Rhenium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/rhenium.php; upstream image record: Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/rhenium.php",
+      "sourceUrl": "https://images-of-elements.com/s/rhenium-3.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 76,
+      "assetPath": "images/elements/076.webp",
+      "title": "Osmium ",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/osmium.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/osmium.php",
+      "sourceUrl": "https://images-of-elements.com/s/osmium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 77,
+      "assetPath": "images/elements/077.webp",
+      "title": "Pieces of Pure Iridium, 1 gram. Original size: 0.1 - 0.3 cm each",
+      "attribution": "Unknown authorUnknown author, CC BY 1.0 <https://creativecommons.org/licenses/by/1.0>, via Wikimedia Commons, source: https://images-of-elements.com/iridium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a8/Iridium-2.jpg",
+      "license": "CC BY 1.0"
+    },
+    {
+      "atomicNumber": 78,
+      "assetPath": "images/elements/078.webp",
+      "title": "Crystals of Pure Platinum grown by gas phase transport",
+      "attribution": "Periodictableru, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/6/68/Platinum_crystals.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 79,
+      "assetPath": "images/elements/079.webp",
+      "title": "Ultrapure Gold Leaf",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/gold.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Gold_%2879_Au%29.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 80,
+      "assetPath": "images/elements/080.webp",
+      "title": "6 grams pure mercury. Diameter of the inner disc: 2 cm",
+      "attribution": "Hi-Res Images of Chemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/mercury.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/b/be/Hydrargyrum_%2880_Hg%29.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 81,
+      "assetPath": "images/elements/081.webp",
+      "title": "8 grams pure thallium under argon. Original size in cm: 0.7 x 1.5",
+      "attribution": "Hi-Res Images ofChemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/thallium.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/5/55/Thallium_%2881_Tl%29.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 82,
+      "assetPath": "images/elements/082.webp",
+      "title": "Ultrapure Lead Bead from two sides. Original size in cm: 1.5 x 2",
+      "attribution": "Chemical Elements, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/lead.php",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/6/63/Lead-2.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 83,
+      "assetPath": "images/elements/083.webp",
+      "title": "Bismuth",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/bismuth.php; upstream image record: Jurii, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons, source: https://images-of-elements.com/bismuth.php",
+      "sourceUrl": "https://images-of-elements.com/s/bismuth.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 84,
+      "assetPath": "images/elements/084.webp",
+      "title": "This is only an illustration, not polonium itself. A silvery, radioactive metal, producing so much heat that it gets liquid and ionizes the surrounding air",
+      "attribution": "Chemical ELements A Virtual Museum, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0> source: https://images-of-elements.com/polonium.php",
+      "sourceUrl": "https://images-of-elements.com/polonium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 85,
+      "assetPath": "images/elements/085.webp",
+      "title": "This is only an illustration, not astatine itself. Crystals similar to iodine, but darker in color than these, which due to the extreme radioactivity glow blue and evaporate to dark purple gas",
+      "attribution": "Chemical ELements A Virtual Museum, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0> source: https://images-of-elements.com/astatine.php",
+      "sourceUrl": "https://images-of-elements.com/astatine.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 86,
+      "assetPath": "images/elements/086.webp",
+      "title": "This is only an illustration, not radon itself. Radon is said to glow red in discharge tubes, although it practically is never used for this, due to its strong radioactivity.",
+      "attribution": "Chemical ELements A Virtual Museum, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0> source: https://images-of-elements.com/radon.php",
+      "sourceUrl": "https://images-of-elements.com/radon.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 87,
+      "assetPath": "images/elements/087.webp",
+      "title": "This is only an illustration, not francium itself.",
+      "attribution": "Chemical ELements A Virtual Museum, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0> source: https://images-of-elements.com/francium.jpg",
+      "sourceUrl": "https://images-of-elements.com/francium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 88,
+      "assetPath": "images/elements/088.webp",
+      "title": "Radium electroplated on a very small sample of copper foil and covered with polyurethane to prevent reaction with the air",
+      "attribution": "grenadier, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/b/bb/Radium226.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 89,
+      "assetPath": "images/elements/089.webp",
+      "title": "Actinium 225",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/actinium.php; upstream image record: Oak Ridge National Laboratory, CC BY 2.0 <https://creativecommons.org/licenses/by/2.0>, via Wikimedia Commons, source: https://www.flickr.com/photos/oakridgelab/31481701837/",
+      "sourceUrl": "https://images-of-elements.com/s/actinium-225.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 90,
+      "assetPath": "images/elements/090.webp",
+      "title": "Thorium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/thorium.php; upstream image record: W. Oelen, CC BY-SA 3.0 <https://creativecommons.org/licenses/by-sa/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/thorium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 91,
+      "assetPath": "images/elements/091.webp",
+      "title": "Protactinium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/protactinium.php; upstream image record: ENERGY.GOV, Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/protactinium-231.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 92,
+      "assetPath": "images/elements/092.webp",
+      "title": "A biscuit of uranium metal after reduction via the Ames Process. c.1943.",
+      "attribution": "Unknown authorUnknown author, Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Ames_Process_uranium_biscuit.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 93,
+      "assetPath": "images/elements/093.webp",
+      "title": "Neptunium 237 sphere (6 kg)",
+      "attribution": "Los Alamos National Laboratory,, Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Neptunium2.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 94,
+      "assetPath": "images/elements/094.webp",
+      "title": "Plutonium",
+      "attribution": "Images of Elements, CC BY 3.0 Unported <https://creativecommons.org/licenses/by/3.0/>, source: https://images-of-elements.com/plutonium.php; upstream image record: Los Alamos National Laboratory, Attribution, via Wikimedia Commons",
+      "sourceUrl": "https://images-of-elements.com/s/plutonium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 95,
+      "assetPath": "images/elements/095.webp",
+      "title": "A small disc of Am-241 under the microscope.",
+      "attribution": "Bionerd, CC BY 3.0 <https://creativecommons.org/licenses/by/3.0>, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Americium_microscope.jpg",
+      "license": "CC BY 3.0"
+    },
+    {
+      "atomicNumber": 96,
+      "assetPath": "images/elements/096.webp",
+      "title": "A piece of curium, which emitts strong radiation that makes it glow",
+      "attribution": "European Union, The Actinide Group, Institute for Transuranium Elements (JRC-ITU), source: https://images-of-elements.com/curium.php",
+      "sourceUrl": "https://images-of-elements.com/s/curium-glow.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 97,
+      "assetPath": "images/elements/097.webp",
+      "title": "It took 250 days to make enough berkelium, shown here (in dissolved state), to synthesize element 117",
+      "attribution": "ORNL, Department of Energy, Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/f/fc/Berkelium.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 98,
+      "assetPath": "images/elements/098.webp",
+      "title": "A disc of californium metal (249Cf, 10 mg). The source implies that the disc has a diameter about twice the thickness of a typical pin, or on the order of 1 mm",
+      "attribution": "United States Department of Energy (see File:Einsteinium.jpg), Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/9/93/Californium.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 99,
+      "assetPath": "images/elements/099.webp",
+      "title": "300 micrograms of Einsteinium 253, which has a half-life of 20 days.",
+      "attribution": "Haire, R. G., US Department of Energy.Touched up by Materialscientist at en.wikipedia., Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/5/55/Einsteinium.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 100,
+      "assetPath": "images/elements/100.webp",
+      "title": "Fermium was first observed in the fallout from the Ivy Mike nuclear test.",
+      "attribution": "U.S. Department of Energy, Public domain, via Wikimedia Commons",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/5/58/Ivy_Mike_-_mushroom_cloud.jpg",
+      "license": "Public domain"
+    },
+    {
+      "atomicNumber": 101,
+      "assetPath": "images/elements/101.webp",
+      "title": "This is only an illustration, not mendelevium itself. Chemically similar to Thulium, the highly radioactive heavy metal emits very energetic α-radiation.",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/mendelevium.php",
+      "sourceUrl": "https://images-of-elements.com/s/mendelevium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 102,
+      "assetPath": "images/elements/102.webp",
+      "title": "This is only an illustration, not nobelium itself. Nobelium can only be made in very small amounts and emits strong radiation of various kinds.",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/nobelium.php",
+      "sourceUrl": "https://images-of-elements.com/nobelium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 103,
+      "assetPath": "images/elements/103.webp",
+      "title": "This is only an illustration, not lawrencium itself. Lawrencium can only be made in very small amounts and emits strong radiation",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/lawrencium.php",
+      "sourceUrl": "https://images-of-elements.com/lawrencium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 104,
+      "assetPath": "images/elements/104.webp",
+      "title": "Decay traces in a spark chamber, not of rutherfordium, but of a pion. This is a completely different, unrelated particle, but the decay of rutherfordium would make streaks there, too.",
+      "attribution": "Image © CERN, Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/rutherfordium.php",
+      "sourceUrl": "https://images-of-elements.com/s/rutherfordium.jpg",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 105,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/dubnium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 106,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/seaborgium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 107,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/bohrium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 108,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/hassium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 109,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/meitnerium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 110,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/darmstadtium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 111,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/roentgenium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 112,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/copernicium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 113,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/nihonium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 114,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/flerovium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 115,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/moscovium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 116,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/livermorium.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 117,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/tenessine.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    },
+    {
+      "atomicNumber": 118,
+      "assetPath": "",
+      "title": "No public sample photograph",
+      "attribution": "Chemical Elements A Virtual Museum under a Creative Commons Attribution 3.0 Unported License, source: https://images-of-elements.com/oganesson.php",
+      "sourceUrl": "https://images-of-elements.com/s/transactinoid.png",
+      "license": "CC BY 3.0 Unported"
+    }
+  ]
+}

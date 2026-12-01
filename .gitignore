@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+dist/
+evidence/
+local.properties
+*.iml
+*.apk
+*.aab
+*.apks
+*.keystore
+*.jks
+keystore.properties
+**/__pycache__/
+*.py[cod]
+REA_ARTIFACT/

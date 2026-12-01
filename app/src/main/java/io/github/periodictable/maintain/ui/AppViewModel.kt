@@ -1,0 +1,2069 @@
+package io.github.periodictable.maintain.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import io.github.periodictable.maintain.data.Element
+import io.github.periodictable.maintain.data.ElementCategory
+import io.github.periodictable.maintain.data.ElementExtendedProperties
+import io.github.periodictable.maintain.data.ElementExtendedPropertyData
+import io.github.periodictable.maintain.data.ElementJsonParser
+import io.github.periodictable.maintain.data.ElementProperties
+import io.github.periodictable.maintain.data.ElementPropertyData
+import io.github.periodictable.maintain.data.ElementRepository
+import io.github.periodictable.maintain.data.IsotopeParseResult
+import io.github.periodictable.maintain.data.MolarMassCalculator
+import io.github.periodictable.maintain.data.MolarMassResult
+import io.github.periodictable.maintain.data.NoteDraftPersistence
+import io.github.periodictable.maintain.data.NoteDraftStore
+import io.github.periodictable.maintain.data.NoteWritePolicy
+import io.github.periodictable.maintain.data.SavedNote
+import io.github.periodictable.maintain.data.BackupFileWriter
+import io.github.periodictable.maintain.data.CompoundReference
+import io.github.periodictable.maintain.data.UserDataBackupReader
+import io.github.periodictable.maintain.data.UserDataBackupCodec
+import io.github.periodictable.maintain.data.UserDataLimits
+import io.github.periodictable.maintain.data.UserDataServices
+import io.github.periodictable.maintain.data.UserDataStore
+import io.github.periodictable.maintain.data.UserDataWriteQueue
+import io.github.periodictable.maintain.BuildConfig
+import io.github.periodictable.maintain.update.PendingUpdate
+import io.github.periodictable.maintain.update.ReleaseAsset
+import io.github.periodictable.maintain.update.ReleaseInfo
+import io.github.periodictable.maintain.update.ReleaseLookupResult
+import io.github.periodictable.maintain.update.UpdateClient
+import io.github.periodictable.maintain.update.UpdateManifest
+import io.github.periodictable.maintain.update.UpdatePhase
+import io.github.periodictable.maintain.update.UpdateUiState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class ThemeMode(val storageValue: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark"),
+    ;
+
+    companion object {
+        fun fromStorage(value: String?): ThemeMode =
+            entries.firstOrNull { it.storageValue == value } ?: SYSTEM
+    }
+}
+
+data class MaintainState(
+    val elements: List<Element> = emptyList(),
+    val selectedElementNumber: Int = 0,
+    val compareNumbers: List<Int> = emptyList(),
+    val isotopes: Map<Int, List<io.github.periodictable.maintain.data.Isotope>> = emptyMap(),
+    val elementProperties: Map<Int, ElementProperties> = emptyMap(),
+    val elementExtendedProperties: Map<Int, ElementExtendedProperties> = emptyMap(),
+    val query: String = "",
+    val category: ElementCategory? = null,
+    val favorites: Set<Int> = emptySet(),
+    val selectedElement: Element? = null,
+    val screen: AppScreen = AppScreen.TABLE,
+    val detailOrigin: AppScreen = AppScreen.TABLE,
+    val compareOrigin: AppScreen = AppScreen.TABLE,
+    val compare: List<Element> = emptyList(),
+    val noteDraft: String = "",
+    val noteDraftDirty: Boolean = false,
+    val noteDraftHadContent: Boolean = false,
+    val noteSaving: Boolean = false,
+    val noteError: String? = null,
+    val noteErrorIsLoadFailure: Boolean = false,
+    val noteLoadPending: Boolean = false,
+    val noteLoadFailed: Boolean = false,
+    val noteDiscardRequested: Boolean = false,
+    val pendingElementNumber: Int = 0,
+    val savedNotes: List<SavedNote> = emptyList(),
+    val saveListError: String? = null,
+    val saveListLoading: Boolean = false,
+    val formula: String = "",
+    val molarMassResult: MolarMassResult? = null,
+    val formulaError: String? = null,
+    val compounds: List<CompoundReference> = emptyList(),
+    val compoundDataWarning: String? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val preferGrid: Boolean = true,
+    val dataWarning: String? = null,
+    val userDataRecoveryAvailable: Boolean = false,
+    val userDataClearing: Boolean = false,
+    val update: UpdateUiState = UpdateUiState(),
+    val notice: String? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+)
+
+enum class AppScreen {
+    TABLE,
+    DETAIL,
+    NOTES,
+    COMPARE,
+    SAVED,
+    CHEMISTRY,
+    CALCULATOR,
+    ABOUT,
+}
+
+class AppViewModel(
+    private val repository: ElementRepository,
+    private val userDataStore: UserDataStore,
+    private val userDataWrites: UserDataWriteQueue,
+    private val noteDrafts: NoteDraftStore,
+    private val savedStateHandle: SavedStateHandle,
+    private val applicationContext: Context,
+    private val updateClient: UpdateClient,
+) : ViewModel() {
+    private val restoredPendingUpdate = restorePendingUpdate()
+    private val _state = MutableStateFlow(
+        MaintainState(
+            query = savedStateHandle[KEY_QUERY] ?: "",
+            category = savedStateHandle.get<String>(KEY_CATEGORY)
+                ?.let { ElementCategory.fromId(it) }
+                ?.takeUnless { it == ElementCategory.UNKNOWN },
+            screen = savedStateHandle.get<String>(KEY_SCREEN)
+                ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
+                ?: AppScreen.TABLE,
+            detailOrigin = savedStateHandle.get<String>(KEY_DETAIL_ORIGIN)
+                ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
+                ?: AppScreen.TABLE,
+            compareOrigin = savedStateHandle.get<String>(KEY_COMPARE_ORIGIN)
+                ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
+                ?: AppScreen.TABLE,
+            noteDraft = savedStateHandle[KEY_NOTE_DRAFT] ?: "",
+            noteDraftDirty = savedStateHandle.get<Boolean>(KEY_NOTE_DRAFT_DIRTY) ?: false,
+            noteDraftHadContent = savedStateHandle.get<Boolean>(KEY_NOTE_DRAFT_HAD_CONTENT) ?: false,
+            noteLoadPending = savedStateHandle.get<Int>(KEY_SELECTED_ELEMENT) in 1..118 &&
+                savedStateHandle.get<Boolean>(KEY_NOTE_LOAD_FAILED) != true,
+            noteLoadFailed = savedStateHandle.get<Boolean>(KEY_NOTE_LOAD_FAILED) ?: false,
+            pendingElementNumber = savedStateHandle.get<Int>(KEY_PENDING_ELEMENT) ?: 0,
+            selectedElementNumber = savedStateHandle.get<Int>(KEY_SELECTED_ELEMENT) ?: 0,
+            compareNumbers = savedStateHandle.get<IntArray>(KEY_COMPARE_NUMBERS)?.toList() ?: emptyList(),
+            formula = savedStateHandle[KEY_FORMULA] ?: "",
+            themeMode = ThemeMode.fromStorage(savedStateHandle[KEY_THEME_MODE]),
+            preferGrid = savedStateHandle.get<Boolean>(KEY_PREFER_GRID) ?: true,
+            update = restoredPendingUpdate?.let { pending ->
+                UpdateUiState(
+                    phase = UpdatePhase.READY_TO_INSTALL,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    releaseTag = pending.release.tagName,
+                    latestVersionName = pending.manifest.versionName,
+                    latestVersionCode = pending.manifest.versionCode,
+                    releaseNotes = pending.manifest.releaseNotes.ifBlank { pending.release.body },
+                    releaseUrl = pending.release.pageUrl,
+                    downloadedBytes = pending.manifest.apkByteSize,
+                    totalBytes = pending.manifest.apkByteSize,
+                    message = "已恢复待安装的更新包，可继续安装。",
+                    pending = pending,
+                )
+            } ?: UpdateUiState(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+            ),
+        ),
+    )
+    val state: StateFlow<MaintainState> = _state.asStateFlow()
+    private var noteLoadGeneration = 0
+    private var persistedDraft: io.github.periodictable.maintain.data.RestoredNoteDraft? = null
+    private var persistedDraftApplied = false
+    private var favoriteIntentRevision = 0L
+    private val latestFavoriteRevisionByElement = mutableMapOf<Int, Long>()
+    private var latestThemeRevision = 0L
+    private var latestGridRevision = 0L
+    private var userDataMutationRevision = 0L
+    private var persistedThemeMode = _state.value.themeMode
+    private var persistedPreferGrid = _state.value.preferGrid
+    private var dataLoaded = false
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    @Volatile
+    private var updateDownloadRequestId = 0L
+    private var availableUpdate: ReleaseLookupResult.UpdateAvailable? = null
+    private val noteDraftPersistence = NoteDraftPersistence(
+        scope = viewModelScope,
+        ioDispatcher = Dispatchers.IO,
+        writeDraft = noteDrafts::write,
+        deleteDrafts = noteDrafts::delete,
+    )
+    private var noteDraftPersistenceFailureNotified = false
+    private val selectedElementNumber: Int
+        get() = savedStateHandle.get<Int>(KEY_SELECTED_ELEMENT) ?: 0
+    private val compareNumbers: List<Int>
+        get() = savedStateHandle.get<IntArray>(KEY_COMPARE_NUMBERS)?.toList() ?: emptyList()
+    init {
+        savedStateHandle.getStateFlow(KEY_COMPARE_NUMBERS, IntArray(0)).let { flow ->
+            viewModelScope.launch {
+                flow.collect { storedNumbers ->
+                    val numbers = storedNumbers.toList()
+                    val current = _state.value
+                    if (current.elements.isEmpty()) {
+                        _state.value = current.copy(compareNumbers = numbers)
+                    } else {
+                        val resolved = numbers.mapNotNull { number ->
+                            current.elements.firstOrNull { it.atomicNumber == number }
+                        }
+                        _state.value = current.copy(
+                            compareNumbers = resolved.map { it.atomicNumber },
+                            compare = resolved,
+                        )
+                    }
+                }
+            }
+        }
+        loadData()
+        viewModelScope.launch {
+            val draft = withContext(Dispatchers.IO) {
+                runCatching {
+                    (1..118).firstNotNullOfOrNull { number ->
+                        noteDrafts.read(number)
+                    }
+                }.getOrNull()
+            }
+            persistedDraft = draft
+            applyPersistedDraftIfReady()
+        }
+    }
+
+    fun reload() {
+        _state.update { it.copy(loading = true, error = null) }
+        loadData()
+    }
+
+    private fun loadData() {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val elements = repository.elements
+                    val issues = ElementJsonParser.validate(elements)
+                    check(issues.isEmpty()) { issues.joinToString("；") }
+                    val isotopeResult = runCatching { repository.isotopeData }
+                    val isotopeData = isotopeResult.getOrElse { IsotopeParseResult(emptyMap(), 0) }
+                    val propertiesResult = runCatching { repository.elementProperties }
+                    val propertyData = propertiesResult.getOrElse { ElementPropertyData() }
+                    val extendedPropertiesResult = runCatching { repository.elementExtendedProperties }
+                    val extendedPropertyData = extendedPropertiesResult.getOrElse {
+                        ElementExtendedPropertyData()
+                    }
+                    val compoundReferencesResult = runCatching { repository.compoundReferences }
+                    val compoundReferenceData = compoundReferencesResult.getOrElse {
+                        io.github.periodictable.maintain.data.CompoundReferenceData()
+                    }
+                    val preferencesResult = runCatching { userDataStore.allPreferences() }
+                    val favoritesResult = runCatching { userDataStore.favoriteNumbers() }
+                    val notesResult = runCatching { userDataStore.notes() }
+                    val preferences = preferencesResult.getOrDefault(emptyMap())
+                    ViewModelData(
+                        elements = elements,
+                        isotopes = isotopeData.byElement,
+                        elementProperties = propertyData.byElement,
+                        elementExtendedProperties = extendedPropertyData.byElement,
+                        compounds = compoundReferenceData.compounds,
+                        favorites = favoritesResult.getOrDefault(emptySet()),
+                        notes = notesResult.getOrDefault(emptyList()),
+                        preferGrid = preferences[PREF_PREFER_GRID]?.toBooleanStrictOrNull(),
+                        themeMode = ThemeMode.fromStorage(preferences[PREF_THEME_MODE]),
+                        rejectedIsotopes = isotopeData.rejectedRecords,
+                        isotopeLoadFailed = isotopeResult.isFailure,
+                        propertyLoadFailed = propertiesResult.isFailure,
+                        extendedPropertyLoadFailed = extendedPropertiesResult.isFailure,
+                        compoundLoadFailed = compoundReferencesResult.isFailure,
+                        rejectedCompounds = compoundReferenceData.rejectedRecords,
+                        userDataLoadFailed = preferencesResult.isFailure ||
+                            favoritesResult.isFailure ||
+                            notesResult.isFailure,
+                    )
+                }
+            }
+            result.onSuccess { data ->
+                dataLoaded = true
+                persistedThemeMode = data.themeMode
+                persistedPreferGrid = data.preferGrid ?: _state.value.preferGrid
+                _state.update { current ->
+                    val selectedNumber = selectedElementNumber
+                    current.copy(
+                        elements = data.elements,
+                        isotopes = data.isotopes,
+                        elementProperties = data.elementProperties,
+                        elementExtendedProperties = data.elementExtendedProperties,
+                        compounds = data.compounds,
+                        favorites = data.favorites,
+                        savedNotes = data.notes,
+                        selectedElement = selectedNumber.takeIf { it in 1..118 }?.let { number ->
+                            data.elements.firstOrNull { it.atomicNumber == number }
+                        },
+                        compare = compareNumbers.mapNotNull { number ->
+                            data.elements.firstOrNull { it.atomicNumber == number }
+                        },
+                        compareNumbers = compareNumbers.filter { number ->
+                            data.elements.any { it.atomicNumber == number }
+                        },
+                        noteDraft = if (current.selectedElementNumber in 1..118) {
+                            if (current.noteDraftDirty) current.noteDraft else ""
+                        } else {
+                            ""
+                        },
+                        noteDraftHadContent = if (current.selectedElementNumber in 1..118) {
+                            current.noteDraftHadContent
+                        } else {
+                            false
+                        },
+                        themeMode = data.themeMode,
+                        preferGrid = data.preferGrid ?: current.preferGrid,
+                        saveListError = if (data.userDataLoadFailed) {
+                            "本机收藏或笔记暂时不可读，元素主表仍可正常使用。"
+                        } else {
+                            null
+                        },
+                        dataWarning = buildList {
+                            if (data.isotopeLoadFailed) {
+                                add("同位素数据暂时不可用，元素主表仍可正常浏览。")
+                            } else if (data.rejectedIsotopes > 0) {
+                                add("同位素数据中有 ${data.rejectedIsotopes} 条记录不满足字段约定，已安全跳过。")
+                            }
+                            if (data.propertyLoadFailed) {
+                                add("补充性质数据暂时不可用，基础元素资料仍可正常浏览。")
+                            }
+                            if (data.extendedPropertyLoadFailed) {
+                                add("材料、核性质与环境丰度数据暂时不可用，其余元素资料仍可正常浏览。")
+                            }
+                            if (data.userDataLoadFailed) {
+                                add("本机收藏或笔记暂时不可读，元素主表仍可正常使用。")
+                            }
+                        }.takeIf { it.isNotEmpty() }?.joinToString(" "),
+                        compoundDataWarning = when {
+                            data.compoundLoadFailed -> "化学物质索引暂时不可用，元素与计算功能仍可正常使用。"
+                            data.rejectedCompounds > 0 ->
+                                "化学物质索引中有 ${data.rejectedCompounds} 条记录未通过校验，已跳过。"
+                            else -> null
+                        },
+                        userDataRecoveryAvailable = data.userDataLoadFailed,
+                        loading = false,
+                        error = null,
+                    )
+                }
+                val selectedNumber = _state.value.selectedElementNumber
+                if (selectedNumber in 1..118) {
+                    loadNote(selectedNumber)
+                }
+                applyPersistedDraftIfReady()
+                openPendingElementIfReady()
+                if (_state.value.screen == AppScreen.CALCULATOR &&
+                    _state.value.formula.isNotBlank() &&
+                    _state.value.molarMassResult == null
+                ) {
+                    calculateMolarMass()
+                }
+            }.onFailure { throwable ->
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        error = throwable.message ?: "离线数据无法读取",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setQuery(value: String) {
+        savedStateHandle[KEY_QUERY] = value
+        _state.value = _state.value.copy(query = value)
+    }
+
+    fun setCategory(category: ElementCategory?) {
+        savedStateHandle[KEY_CATEGORY] = category?.name
+        _state.value = _state.value.copy(category = category)
+    }
+
+    fun openElement(
+        element: Element,
+        origin: AppScreen = if (_state.value.screen == AppScreen.SAVED) {
+            AppScreen.SAVED
+        } else {
+            AppScreen.TABLE
+        },
+    ) {
+        if (_state.value.userDataClearing) {
+            _state.update { it.copy(notice = "本机数据正在重置，请稍后再打开元素。") }
+            return
+        }
+        clearPersistedDraftIfChangingElement(element.atomicNumber)
+        savedStateHandle[KEY_SELECTED_ELEMENT] = element.atomicNumber
+        savedStateHandle[KEY_DETAIL_ORIGIN] = origin.name
+        _state.update {
+            it.copy(
+                selectedElement = element,
+                selectedElementNumber = element.atomicNumber,
+                detailOrigin = origin,
+                noteDraft = "",
+                noteDraftDirty = false,
+                noteDraftHadContent = false,
+                noteLoadPending = true,
+                noteLoadFailed = false,
+                noteDiscardRequested = false,
+                screen = AppScreen.DETAIL,
+            )
+        }
+        savedStateHandle[KEY_SCREEN] = AppScreen.DETAIL.name
+        savedStateHandle[KEY_NOTE_DRAFT] = ""
+        savedStateHandle[KEY_NOTE_DRAFT_DIRTY] = false
+        savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = false
+        savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+        loadNote(element.atomicNumber)
+    }
+
+    fun requestElement(elementNumber: Int) {
+        if (elementNumber !in 1..118) return
+        if (_state.value.userDataClearing) {
+            _state.update { it.copy(notice = "本机数据正在重置，请稍后再试。") }
+            return
+        }
+        savedStateHandle[KEY_PENDING_ELEMENT] = elementNumber
+        _state.update { it.copy(pendingElementNumber = elementNumber) }
+        if (_state.value.screen == AppScreen.NOTES && _state.value.noteSaving) return
+        if (_state.value.screen == AppScreen.NOTES && _state.value.noteDraftDirty) {
+            _state.update { it.copy(noteDiscardRequested = true) }
+            return
+        }
+        openPendingElementIfReady()
+    }
+
+    fun openTable() {
+        persistCurrentDraft()
+        savedStateHandle[KEY_PENDING_ELEMENT] = 0
+        _state.update {
+            it.copy(
+                noteDiscardRequested = false,
+                noteError = null,
+                noteErrorIsLoadFailure = false,
+                noteLoadFailed = false,
+                pendingElementNumber = 0,
+            )
+        }
+        navigateTo(AppScreen.TABLE)
+    }
+
+    fun flushNoteDraft() {
+        persistCurrentDraft()
+    }
+
+    fun openScreen(screen: AppScreen) {
+        if (screen != AppScreen.DETAIL && screen != AppScreen.NOTES) {
+            if (screen == AppScreen.SAVED) {
+                openSaved()
+                return
+            }
+            if (_state.value.noteDraftDirty && _state.value.screen == AppScreen.NOTES) {
+                _state.update { it.copy(noteDiscardRequested = true) }
+                return
+            }
+            if (_state.value.screen == AppScreen.DETAIL) persistCurrentDraft()
+            savedStateHandle[KEY_PENDING_ELEMENT] = 0
+            _state.update {
+                it.copy(
+                    pendingElementNumber = 0,
+                    noteError = null,
+                    noteErrorIsLoadFailure = false,
+                    noteLoadFailed = false,
+                )
+            }
+            navigateTo(screen)
+        }
+    }
+
+    fun backToDetail(force: Boolean = false) {
+        if (_state.value.noteSaving) return
+        if (!force && _state.value.noteDraftDirty) {
+            _state.update { it.copy(noteDiscardRequested = true) }
+            return
+        }
+        if (_state.value.selectedElement == null) {
+            openTable()
+        } else {
+            persistCurrentDraft()
+            navigateTo(AppScreen.DETAIL)
+        }
+    }
+
+    fun continueEditingNote() {
+        savedStateHandle[KEY_PENDING_ELEMENT] = 0
+        _state.update { it.copy(noteDiscardRequested = false, pendingElementNumber = 0) }
+    }
+
+    fun retryLoadNote() {
+        val element = _state.value.selectedElement ?: return
+        if (_state.value.noteLoadPending || _state.value.noteDraftDirty) return
+        _state.update {
+            it.copy(
+                noteLoadPending = true,
+                noteLoadFailed = false,
+                noteError = null,
+                noteErrorIsLoadFailure = false,
+                pendingElementNumber = 0,
+            )
+        }
+        restoreSavedNote(element.atomicNumber)
+    }
+
+    fun discardNoteDraft() {
+        if (_state.value.noteSaving) return
+        val element = _state.value.selectedElement ?: run {
+            openTable()
+            return
+        }
+        val stored = _state.value.savedNotes
+            .firstOrNull { it.elementNumber == element.atomicNumber }
+            ?.text
+            .orEmpty()
+        if (_state.value.pendingElementNumber !in 1..118) {
+            setRestorableNoteDraft(stored, dirty = false)
+            savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = false
+            savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+            _state.update {
+                it.copy(
+                    noteDraft = stored,
+                    noteDraftDirty = false,
+                    noteDraftHadContent = false,
+                    noteDiscardRequested = false,
+                    noteError = null,
+                    noteErrorIsLoadFailure = false,
+                    noteLoadFailed = false,
+                )
+            }
+        } else {
+            savedStateHandle[KEY_NOTE_DRAFT] = ""
+            savedStateHandle[KEY_NOTE_DRAFT_DIRTY] = false
+            savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = false
+            savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+            _state.update {
+                it.copy(
+                    noteDraft = "",
+                    noteDraftDirty = false,
+                    noteDiscardRequested = false,
+                    noteError = null,
+                    noteErrorIsLoadFailure = false,
+                    noteLoadFailed = false,
+                    noteDraftHadContent = false,
+                )
+            }
+        }
+        discardPersistedDraft()
+        if (_state.value.pendingElementNumber in 1..118) {
+            openPendingElementIfReady()
+        } else {
+            navigateTo(AppScreen.DETAIL)
+        }
+    }
+
+    fun openDetailOrigin() {
+        persistCurrentDraft()
+        navigateTo(_state.value.detailOrigin)
+    }
+
+    fun openNotes() {
+        openNoteEditor()
+    }
+
+    fun openCompare() {
+        val origin = when (_state.value.screen) {
+            AppScreen.DETAIL, AppScreen.SAVED -> _state.value.screen
+            else -> _state.value.compareOrigin.takeUnless { it == AppScreen.COMPARE }
+                ?: AppScreen.TABLE
+        }
+        savedStateHandle[KEY_COMPARE_ORIGIN] = origin.name
+        navigateTo(AppScreen.COMPARE)
+    }
+
+    fun openSaved() {
+        if (_state.value.noteSaving) return
+        if (_state.value.userDataClearing) {
+            _state.update { it.copy(notice = "本机数据正在重置，请稍候。") }
+            return
+        }
+        navigateTo(AppScreen.SAVED)
+        refreshSaved()
+    }
+
+    fun refreshSaved() {
+        if (_state.value.saveListLoading || _state.value.userDataClearing) return
+        val refreshRevision = userDataMutationRevision
+        _state.update { it.copy(saveListLoading = true, saveListError = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    userDataWrites.awaitIdle()
+                    Triple(
+                        userDataStore.favoriteNumbers(),
+                        userDataStore.notes(),
+                        userDataStore.allPreferences(),
+                    )
+                }
+            }
+            result.onSuccess { saved ->
+                if (refreshRevision != userDataMutationRevision) {
+                    _state.update { it.copy(saveListLoading = false) }
+                    return@onSuccess
+                }
+                _state.update {
+                    it.copy(
+                        favorites = saved.first,
+                        savedNotes = saved.second,
+                        saveListError = null,
+                        saveListLoading = false,
+                        userDataRecoveryAvailable = false,
+                    )
+                }
+            }.onFailure { error ->
+                _state.update {
+                    it.copy(
+                        saveListError = "本机用户数据读取失败：${error.message ?: "本地数据库暂时不可读"}",
+                        saveListLoading = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun recoverUserData() {
+        if (_state.value.loading || _state.value.userDataClearing ||
+            _state.value.noteSaving || _state.value.saveListLoading
+        ) {
+            return
+        }
+        _state.update {
+            it.copy(
+                userDataClearing = true,
+                notice = "正在重置本机收藏、笔记和外观偏好…",
+            )
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    userDataWrites.awaitIdle()
+                    userDataWrites.recoverCorruptedDatabase().await().getOrThrow()
+                }
+            }
+            result.onSuccess {
+                userDataMutationRevision++
+                noteLoadGeneration++
+                persistedThemeMode = ThemeMode.SYSTEM
+                persistedPreferGrid = true
+                latestThemeRevision++
+                latestGridRevision++
+                savedStateHandle[KEY_NOTE_DRAFT] = ""
+                savedStateHandle[KEY_NOTE_DRAFT_DIRTY] = false
+                savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = false
+                savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+                discardPersistedDraft()
+                savedStateHandle[KEY_THEME_MODE] = ThemeMode.SYSTEM.storageValue
+                savedStateHandle[KEY_PREFER_GRID] = true
+                _state.update {
+                    it.copy(
+                        favorites = emptySet(),
+                        savedNotes = emptyList(),
+                        noteDraft = "",
+                        noteDraftDirty = false,
+                        noteDraftHadContent = false,
+                        noteLoadPending = false,
+                        noteLoadFailed = false,
+                        noteError = null,
+                        noteErrorIsLoadFailure = false,
+                        saveListError = null,
+                        userDataRecoveryAvailable = false,
+                        userDataClearing = false,
+                        themeMode = ThemeMode.SYSTEM,
+                        preferGrid = true,
+                        notice = "本机收藏、笔记和外观偏好已重置。",
+                    )
+                }
+            }.onFailure { error ->
+                _state.update {
+                    it.copy(
+                        userDataClearing = false,
+                        saveListError = "重置本机数据失败：${error.message ?: "无法删除损坏的数据库"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun openCalculator() {
+        openScreen(AppScreen.CALCULATOR)
+    }
+
+    fun openChemistry() {
+        openScreen(AppScreen.CHEMISTRY)
+    }
+
+    fun openCalculatorForFormula(formula: String) {
+        setFormula(formula)
+        openCalculator()
+        calculateMolarMass()
+    }
+
+    fun openAbout() {
+        openScreen(AppScreen.ABOUT)
+    }
+
+    fun checkForUpdates() {
+        if (_state.value.update.isBusy) return
+        updateDownloadRequestId++
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        updateClient.cancelActiveDownload()
+        updateCheckJob?.cancel()
+        availableUpdate = null
+        clearPersistedPendingUpdate()
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.CHECKING,
+                    message = "正在检查 GitHub Releases…",
+                    pending = null,
+                    downloadedBytes = 0,
+                    totalBytes = 0,
+                    latestVersionName = "",
+                    latestVersionCode = 0,
+                    releaseNotes = "",
+                ),
+            )
+        }
+        updateCheckJob = viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { updateClient.checkForUpdate() }
+            }.onSuccess { result ->
+                when (result) {
+                    is ReleaseLookupResult.UpdateAvailable -> {
+                        availableUpdate = result
+                        _state.update {
+                            it.copy(
+                                update = it.update.copy(
+                                    phase = UpdatePhase.AVAILABLE,
+                                    releaseTag = result.release.tagName,
+                                    latestVersionName = result.manifest.versionName,
+                                    latestVersionCode = result.manifest.versionCode,
+                                    releaseNotes = result.manifest.releaseNotes
+                                        .ifBlank { result.release.body },
+                                    releaseUrl = result.release.pageUrl,
+                                    totalBytes = result.asset.byteSize,
+                                    message = "发现新版本 ${result.manifest.versionName}。",
+                                ),
+                            )
+                        }
+                    }
+                    is ReleaseLookupResult.UpToDate -> {
+                        availableUpdate = null
+                        clearPersistedPendingUpdate()
+                        _state.update {
+                            it.copy(
+                                update = it.update.copy(
+                                    phase = UpdatePhase.UP_TO_DATE,
+                                    releaseTag = result.release.tagName,
+                                    releaseUrl = result.release.pageUrl,
+                                    message = "已是最新版本。",
+                                    pending = null,
+                                    latestVersionName = "",
+                                    latestVersionCode = 0,
+                                    releaseNotes = "",
+                                    downloadedBytes = 0,
+                                    totalBytes = 0,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }.onFailure { error ->
+                if (error !is kotlinx.coroutines.CancellationException) {
+                    _state.update {
+                        it.copy(
+                            update = it.update.copy(
+                                phase = UpdatePhase.FAILED,
+                                message = error.message ?: "检查更新失败。",
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun retryUpdate() {
+        if (_state.value.update.isBusy) return
+        checkForUpdates()
+    }
+
+    fun downloadUpdate() {
+        if (_state.value.update.isBusy) return
+        val available = availableUpdate ?: run {
+            checkForUpdates()
+            return
+        }
+        startUpdateDownload(available)
+    }
+
+    fun cancelUpdateDownload() {
+        if (_state.value.update.phase != UpdatePhase.DOWNLOADING) return
+        updateDownloadRequestId++
+        updateClient.cancelActiveDownload()
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        clearPersistedPendingUpdate()
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.AVAILABLE,
+                    downloadedBytes = 0,
+                    message = "已停止下载，可重新下载。",
+                ),
+            )
+        }
+    }
+
+    fun markUpdateInstallerOpened() {
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.INSTALLING,
+                    message = "已打开系统安装器。安装完成后再检查版本。",
+                ),
+            )
+        }
+    }
+
+    fun beginUpdateInstall(): PendingUpdate? {
+        val update = _state.value.update
+        if (update.phase == UpdatePhase.INSTALLING) return null
+        val pending = update.pending
+        if (update.phase != UpdatePhase.READY_TO_INSTALL || pending == null ||
+            !pending.apkFile.isFile ||
+            pending.apkFile.length() != pending.manifest.apkByteSize
+        ) {
+            markUpdateFileMissing()
+            return null
+        }
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.INSTALLING,
+                    message = "正在打开系统安装器…",
+                ),
+            )
+        }
+        return pending
+    }
+
+    fun restoreUpdateAfterInstallerReturn() {
+        if (_state.value.update.phase != UpdatePhase.INSTALLING) return
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.READY_TO_INSTALL,
+                    message = "已返回应用；如安装未完成，可再次打开系统安装器。",
+                ),
+            )
+        }
+    }
+
+    fun markUpdateInstallBlocked(message: String) {
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.READY_TO_INSTALL,
+                    message = message,
+                ),
+            )
+        }
+    }
+
+    fun markUpdateFileMissing() {
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.FAILED,
+                    pending = null,
+                    message = "更新缓存已不存在，请重新下载后再安装。",
+                ),
+            )
+        }
+        clearPersistedPendingUpdate()
+    }
+
+    fun markUpdateError(message: String) {
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.FAILED,
+                    message = message,
+                ),
+            )
+        }
+    }
+
+    fun reportUpdateMessage(message: String) {
+        _state.update {
+            it.copy(update = it.update.copy(message = message))
+        }
+    }
+
+    private fun startUpdateDownload(result: ReleaseLookupResult.UpdateAvailable) {
+        val requestId = ++updateDownloadRequestId
+        updateClient.cancelActiveDownload()
+        updateDownloadJob?.cancel()
+        clearPersistedPendingUpdate()
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.DOWNLOADING,
+                    latestVersionName = result.manifest.versionName,
+                    latestVersionCode = result.manifest.versionCode,
+                    releaseTag = result.release.tagName,
+                    releaseNotes = result.manifest.releaseNotes.ifBlank {
+                        result.release.body
+                    },
+                    releaseUrl = result.release.pageUrl,
+                    downloadedBytes = 0,
+                    totalBytes = result.asset.byteSize,
+                    message = "正在完整下载 APK，下载完成前不会安装。",
+                    pending = null,
+                ),
+            )
+        }
+        updateDownloadJob = viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    updateClient.downloadAndVerify(
+                        result = result,
+                        onProgress = { downloaded, total ->
+                            updateDownloadState(requestId) { update ->
+                                update.copy(
+                                    phase = UpdatePhase.DOWNLOADING,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total,
+                                )
+                            }
+                        },
+                        onVerifying = {
+                            updateDownloadState(requestId) { update ->
+                                update.copy(
+                                    phase = UpdatePhase.VERIFYING,
+                                    downloadedBytes = result.asset.byteSize,
+                                    totalBytes = result.asset.byteSize,
+                                    message = "下载完成，正在校验大小与 SHA-256…",
+                                )
+                            }
+                        },
+                    )
+                }
+            }.onSuccess { pending: PendingUpdate ->
+                if (requestId != updateDownloadRequestId) return@onSuccess
+                persistPendingUpdate(pending)
+                updateDownloadState(requestId) { update ->
+                    update.copy(
+                        phase = UpdatePhase.READY_TO_INSTALL,
+                        pending = pending,
+                        downloadedBytes = pending.manifest.apkByteSize,
+                        totalBytes = pending.manifest.apkByteSize,
+                        message = "更新包已校验，可以安装。",
+                    )
+                }
+            }.onFailure { error ->
+                if (error !is kotlinx.coroutines.CancellationException) {
+                    if (requestId == updateDownloadRequestId) {
+                        availableUpdate = null
+                        clearPersistedPendingUpdate()
+                    }
+                    updateDownloadState(requestId) { update ->
+                        update.copy(
+                            phase = UpdatePhase.FAILED,
+                            message = error.message ?: "下载更新失败。",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateDownloadState(
+        requestId: Long,
+        transform: (UpdateUiState) -> UpdateUiState,
+    ) {
+        if (requestId != updateDownloadRequestId) return
+        _state.update { state ->
+            if (requestId != updateDownloadRequestId) {
+                state
+            } else {
+                state.copy(update = transform(state.update))
+            }
+        }
+    }
+
+    fun clearPendingUpdate() {
+        if (_state.value.update.phase == UpdatePhase.INSTALLING) {
+            _state.update {
+                it.copy(
+                    update = it.update.copy(
+                        phase = UpdatePhase.IDLE,
+                        pending = null,
+                        message = null,
+                    ),
+                )
+            }
+            clearPersistedPendingUpdate()
+        }
+    }
+
+    private fun persistPendingUpdate(pending: PendingUpdate) {
+        savedStateHandle[KEY_UPDATE_PENDING_PATH] = pending.apkFile.absolutePath
+        savedStateHandle[KEY_UPDATE_PENDING_VERSION_CODE] = pending.manifest.versionCode
+        savedStateHandle[KEY_UPDATE_PENDING_VERSION_NAME] = pending.manifest.versionName
+        savedStateHandle[KEY_UPDATE_PENDING_APPLICATION_ID] = pending.manifest.applicationId
+        savedStateHandle[KEY_UPDATE_PENDING_APK_ASSET_NAME] = pending.manifest.apkAssetName
+        savedStateHandle[KEY_UPDATE_PENDING_SHA256] = pending.manifest.sha256
+        savedStateHandle[KEY_UPDATE_PENDING_BYTE_SIZE] = pending.manifest.apkByteSize
+        savedStateHandle[KEY_UPDATE_PENDING_NOTES] = pending.manifest.releaseNotes
+        savedStateHandle[KEY_UPDATE_PENDING_RELEASE_TAG] = pending.release.tagName
+        savedStateHandle[KEY_UPDATE_PENDING_RELEASE_PAGE] = pending.release.pageUrl
+        savedStateHandle[KEY_UPDATE_PENDING_RELEASE_BODY] = pending.release.body
+        savedStateHandle[KEY_UPDATE_PENDING_ASSET_URL] = pending.asset.downloadUrl
+        savedStateHandle[KEY_UPDATE_PENDING_ASSET_API_URL] = pending.asset.apiDownloadUrl
+    }
+
+    private fun clearPersistedPendingUpdate() {
+        UPDATE_PENDING_KEYS.forEach { key ->
+            savedStateHandle.remove<Any>(key)
+        }
+    }
+
+    private fun restorePendingUpdate(): PendingUpdate? {
+        val path = savedStateHandle.get<String>(KEY_UPDATE_PENDING_PATH) ?: return null
+        val versionCode = savedStateHandle.get<Int>(KEY_UPDATE_PENDING_VERSION_CODE)
+            ?: return null
+        val versionName = savedStateHandle.get<String>(KEY_UPDATE_PENDING_VERSION_NAME)
+            ?: return null
+        val pendingApplicationId =
+            savedStateHandle.get<String>(KEY_UPDATE_PENDING_APPLICATION_ID) ?: return null
+        val apkAssetName = savedStateHandle.get<String>(KEY_UPDATE_PENDING_APK_ASSET_NAME)
+            ?: return null
+        val sha256 = savedStateHandle.get<String>(KEY_UPDATE_PENDING_SHA256) ?: return null
+        val byteSize = savedStateHandle.get<Long>(KEY_UPDATE_PENDING_BYTE_SIZE) ?: return null
+        val assetUrl = savedStateHandle.get<String>(KEY_UPDATE_PENDING_ASSET_URL) ?: return null
+        val apkFile = File(path)
+        if (versionCode <= BuildConfig.VERSION_CODE || byteSize < 1 || !apkFile.isFile) {
+            return null
+        }
+        if (pendingApplicationId != BuildConfig.APPLICATION_ID ||
+            apkAssetName != BuildConfig.UPDATE_APK_ASSET_NAME ||
+            !sha256.matches(Regex("[0-9A-Fa-f]{64}"))
+        ) {
+            return null
+        }
+        val updatesRoot = File(applicationContext.cacheDir, "updates").canonicalFile
+        val canonicalApk = runCatching { apkFile.canonicalFile }.getOrNull() ?: return null
+        if (canonicalApk.parentFile != updatesRoot || canonicalApk.length() != byteSize) {
+            return null
+        }
+        val asset = ReleaseAsset(
+            name = apkAssetName,
+            downloadUrl = assetUrl,
+            byteSize = byteSize,
+            apiDownloadUrl = savedStateHandle.get<String>(KEY_UPDATE_PENDING_ASSET_API_URL),
+        )
+        val release = ReleaseInfo(
+            tagName = savedStateHandle.get<String>(KEY_UPDATE_PENDING_RELEASE_TAG).orEmpty(),
+            pageUrl = savedStateHandle.get<String>(KEY_UPDATE_PENDING_RELEASE_PAGE).orEmpty(),
+            publishedAt = "",
+            body = savedStateHandle.get<String>(KEY_UPDATE_PENDING_RELEASE_BODY).orEmpty(),
+            assets = listOf(asset),
+        )
+        return PendingUpdate(
+            manifest = UpdateManifest(
+                versionCode = versionCode,
+                versionName = versionName,
+                applicationId = pendingApplicationId,
+                apkAssetName = apkAssetName,
+                sha256 = sha256,
+                apkByteSize = byteSize,
+                releaseNotes = savedStateHandle.get<String>(KEY_UPDATE_PENDING_NOTES).orEmpty(),
+            ),
+            asset = asset,
+            release = release,
+            apkFile = apkFile,
+        )
+    }
+
+    override fun onCleared() {
+        updateClient.cancelActiveDownload()
+        super.onCleared()
+    }
+
+    fun toggleFavorite(element: Element) {
+        if (element.atomicNumber !in 1..118 || _state.value.userDataClearing) return
+        val current = _state.value
+        if (current.saveListLoading) {
+            _state.update {
+                it.copy(notice = "正在读取本机收藏，请稍后再试。")
+            }
+            return
+        }
+        val favorite = element.atomicNumber !in current.favorites
+        userDataMutationRevision++
+        val revision = ++favoriteIntentRevision
+        latestFavoriteRevisionByElement[element.atomicNumber] = revision
+        val write = userDataWrites.setFavorite(element.atomicNumber, favorite)
+        _state.update {
+            it.copy(
+                favorites = if (favorite) {
+                    it.favorites + element.atomicNumber
+                } else {
+                    it.favorites - element.atomicNumber
+                },
+                notice = null,
+            )
+        }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (write.await().isFailure) {
+                reconcileFavoriteAfterFailure(
+                    elementNumber = element.atomicNumber,
+                    operationRevision = revision,
+                )
+            }
+        }
+    }
+
+    fun openNoteEditor() {
+        openNoteEditor(requestedElementNumber = null)
+    }
+
+    fun openNoteEditorForNumber(elementNumber: Int) {
+        if (elementNumber !in 1..118) return
+        val current = _state.value
+        if (current.noteSaving) {
+            _state.update { it.copy(notice = "笔记正在保存，请稍候。") }
+            return
+        }
+        if (current.selectedElementNumber != elementNumber) {
+            val target = current.elements.firstOrNull {
+                it.atomicNumber == elementNumber
+            } ?: return
+            openElement(target, origin = AppScreen.SAVED)
+        }
+        openNoteEditor(requestedElementNumber = elementNumber)
+    }
+
+    private fun openNoteEditor(requestedElementNumber: Int?) {
+        val element = _state.value.selectedElement ?: return
+        if (_state.value.noteSaving) {
+            _state.update { it.copy(notice = "笔记正在保存，请稍候。") }
+            return
+        }
+        if (_state.value.userDataClearing) {
+            _state.update { it.copy(notice = "本机数据正在重置，请稍后再编辑笔记。") }
+            return
+        }
+        if (requestedElementNumber != null && element.atomicNumber != requestedElementNumber) {
+            val target = _state.value.elements.firstOrNull {
+                it.atomicNumber == requestedElementNumber
+            } ?: return
+            openElement(target, origin = AppScreen.SAVED)
+            return
+        }
+        setRestorableNoteDraft(_state.value.noteDraft, dirty = _state.value.noteDraftDirty)
+        if (_state.value.noteDraftDirty) {
+            navigateTo(AppScreen.NOTES)
+            return
+        }
+        _state.update {
+            it.copy(
+                noteLoadPending = true,
+                noteLoadFailed = false,
+                noteError = null,
+                noteErrorIsLoadFailure = false,
+                noteDraftHadContent = false,
+            )
+        }
+        navigateTo(AppScreen.NOTES)
+        loadNote(element.atomicNumber)
+    }
+
+    fun updateNoteDraft(value: String) {
+        if (_state.value.noteSaving || _state.value.noteLoadPending || _state.value.noteLoadFailed) {
+            return
+        }
+        val currentDraft = _state.value.noteDraft
+        if (currentDraft.length > UserDataLimits.MAX_NOTE_LENGTH &&
+            value.length > currentDraft.length
+        ) {
+            _state.update {
+                it.copy(
+                    noteError = "旧笔记超过 ${UserDataLimits.MAX_NOTE_LENGTH} 字符编辑上限。" +
+                        "请先删除部分内容，再继续编辑。",
+                    noteErrorIsLoadFailure = false,
+                )
+            }
+            return
+        }
+        val limited = if (currentDraft.length > UserDataLimits.MAX_NOTE_LENGTH) {
+            value
+        } else {
+            NoteWritePolicy.limitForEditor(value)
+        }
+        val exceededLimit = limited.length != value.length
+        setRestorableNoteDraft(limited, dirty = true)
+        savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+        val hadContent = savedStateHandle.get<Boolean>(KEY_NOTE_DRAFT_HAD_CONTENT) == true ||
+            limited.isNotBlank()
+        savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = hadContent
+        _state.value = _state.value.copy(
+            noteDraft = limited,
+            noteDraftDirty = true,
+            noteDraftHadContent = hadContent,
+            noteError = when {
+                limited.length > UserDataLimits.MAX_NOTE_LENGTH ->
+                    "旧笔记超过 ${UserDataLimits.MAX_NOTE_LENGTH} 字符编辑上限；" +
+                        "可继续删减，降到上限后才能保存。"
+                exceededLimit ->
+                    "笔记最多允许 ${UserDataLimits.MAX_NOTE_LENGTH} 个字符，超出部分未写入。"
+                else -> null
+            },
+            noteErrorIsLoadFailure = false,
+            noteLoadFailed = false,
+        )
+        if (limited.isBlank()) {
+            noteDraftPersistence.deleteNow()
+        } else {
+            scheduleDraftPersistence(_state.value.selectedElementNumber, limited)
+        }
+    }
+
+    fun saveNote() {
+        val element = _state.value.selectedElement ?: return
+        val draft = _state.value.noteDraft
+        if (draft.length > UserDataLimits.MAX_NOTE_LENGTH) {
+            _state.update {
+                it.copy(
+                    noteError = "笔记最多允许 ${UserDataLimits.MAX_NOTE_LENGTH} 个字符。",
+                    noteErrorIsLoadFailure = false,
+                )
+            }
+            return
+        }
+        if (draft.isBlank() || _state.value.noteSaving ||
+            _state.value.noteLoadPending || _state.value.noteLoadFailed ||
+            _state.value.userDataClearing
+        ) return
+        userDataMutationRevision++
+        _state.update {
+            it.copy(
+                noteSaving = true,
+                noteError = null,
+                noteErrorIsLoadFailure = false,
+                noteDiscardRequested = false,
+            )
+        }
+        val write = userDataWrites.saveNote(element.atomicNumber, draft)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val writeResult = write.await()
+            if (writeResult.isFailure) {
+                val error = writeResult.exceptionOrNull()
+                _state.update {
+                    it.copy(
+                        noteSaving = false,
+                        noteError = "保存失败：${error?.message ?: "本地数据库不可写"}",
+                        noteErrorIsLoadFailure = false,
+                    )
+                }
+                openPendingElementIfReady()
+                return@launch
+            }
+
+            val notesResult = withContext(Dispatchers.IO) {
+                runCatching { userDataStore.notes() }
+            }
+            run {
+                val current = _state.value
+                val unchangedDraft = current.selectedElement?.atomicNumber == element.atomicNumber &&
+                    current.screen == AppScreen.NOTES &&
+                    current.noteDraft == draft
+                if (unchangedDraft) {
+                    setRestorableNoteDraft(draft, dirty = false)
+                    savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = false
+                    discardPersistedDraft()
+                }
+                _state.update {
+                    it.copy(
+                        savedNotes = notesResult.getOrDefault(it.savedNotes),
+                        noteSaving = false,
+                        noteLoadPending = false,
+                        noteLoadFailed = false,
+                        noteDiscardRequested = false,
+                        noteDraftDirty = if (unchangedDraft) false else it.noteDraftDirty,
+                        noteDraftHadContent = if (unchangedDraft) {
+                            false
+                        } else {
+                            it.noteDraftHadContent
+                        },
+                        notice = if (notesResult.isFailure) {
+                            "笔记已保存，但收藏与笔记列表暂时无法刷新。"
+                        } else {
+                            it.notice
+                        },
+                    )
+                }
+                if (unchangedDraft) navigateTo(AppScreen.DETAIL)
+            }
+            openPendingElementIfReady()
+        }
+    }
+
+    fun deleteNote() {
+        val element = _state.value.selectedElement ?: return
+        if (_state.value.noteSaving || _state.value.noteLoadPending ||
+            _state.value.noteLoadFailed || _state.value.userDataClearing
+        ) {
+            return
+        }
+        userDataMutationRevision++
+        _state.update {
+            it.copy(
+                noteSaving = true,
+                noteError = null,
+                noteErrorIsLoadFailure = false,
+            )
+        }
+        val write = userDataWrites.deleteNote(element.atomicNumber)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val writeResult = write.await()
+            if (writeResult.isFailure) {
+                val error = writeResult.exceptionOrNull()
+                _state.update {
+                    it.copy(
+                        noteSaving = false,
+                        noteError = "清空失败：${error?.message ?: "本地数据库不可写"}",
+                        noteErrorIsLoadFailure = false,
+                    )
+                }
+                openPendingElementIfReady()
+                return@launch
+            }
+
+            val notesResult = withContext(Dispatchers.IO) {
+                runCatching { userDataStore.notes() }
+            }
+            run {
+                val refreshedNotes = notesResult.getOrNull()
+                val currentElementNumber = _state.value.selectedElementNumber
+                val affectsCurrentDraft = currentElementNumber == element.atomicNumber
+                if (affectsCurrentDraft) {
+                    savedStateHandle[KEY_NOTE_DRAFT] = ""
+                    savedStateHandle[KEY_NOTE_DRAFT_DIRTY] = false
+                    savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = false
+                    discardPersistedDraft()
+                }
+                _state.update {
+                    it.copy(
+                        noteDraft = if (affectsCurrentDraft) "" else it.noteDraft,
+                        noteDraftDirty = if (affectsCurrentDraft) false else it.noteDraftDirty,
+                        noteDraftHadContent = if (affectsCurrentDraft) {
+                            false
+                        } else {
+                            it.noteDraftHadContent
+                        },
+                        noteDiscardRequested = false,
+                        noteSaving = false,
+                        noteLoadPending = false,
+                        noteLoadFailed = false,
+                        savedNotes = refreshedNotes ?: it.savedNotes.filterNot { note ->
+                                note.elementNumber == element.atomicNumber
+                        },
+                        notice = if (notesResult.isFailure) {
+                            "笔记已清空，但收藏与笔记列表暂时无法刷新。"
+                        } else {
+                            it.notice
+                        },
+                    )
+                }
+                if (affectsCurrentDraft && _state.value.selectedElement?.atomicNumber == element.atomicNumber) {
+                    navigateTo(AppScreen.DETAIL)
+                }
+            }
+            openPendingElementIfReady()
+        }
+    }
+
+    fun addToCompare(element: Element) {
+        val current = _state.value.compare
+        if (current.none { it.atomicNumber == element.atomicNumber } && current.size < 4) {
+            val updated = current + element
+            savedStateHandle[KEY_COMPARE_NUMBERS] = updated.map { it.atomicNumber }.toIntArray()
+            _state.value = _state.value.copy(compare = updated, compareNumbers = updated.map { it.atomicNumber })
+        }
+    }
+
+    fun removeFromCompare(element: Element) {
+        val updated = _state.value.compare.filterNot { it.atomicNumber == element.atomicNumber }
+        savedStateHandle[KEY_COMPARE_NUMBERS] = updated.map { it.atomicNumber }.toIntArray()
+        _state.value = _state.value.copy(
+            compare = updated,
+            compareNumbers = updated.map { it.atomicNumber },
+        )
+    }
+
+    fun currentIsotopes(element: Element?) =
+        element?.let { _state.value.isotopes[it.atomicNumber].orEmpty() }.orEmpty()
+
+    fun noteFor(element: Element?): String {
+        val selected = element ?: return ""
+        val state = _state.value
+        if (state.selectedElementNumber == selected.atomicNumber) {
+            if (state.noteDraft.isNotBlank() || state.noteDraftDirty || !state.noteLoadPending) {
+                return state.noteDraft
+            }
+        }
+        return state.savedNotes
+            .firstOrNull { it.elementNumber == selected.atomicNumber }
+            ?.text
+            .orEmpty()
+    }
+
+    fun isNoteLoading(element: Element?): Boolean =
+        element != null &&
+            _state.value.selectedElementNumber == element.atomicNumber &&
+            _state.value.noteLoadPending
+
+    fun setFormula(value: String) {
+        val limited = MolarMassCalculator.normalizeForInput(
+            value.take(MolarMassCalculator.MAX_FORMULA_LENGTH),
+        )
+        savedStateHandle[KEY_FORMULA] = limited
+        _state.value = _state.value.copy(
+            formula = limited,
+            molarMassResult = null,
+            formulaError = null,
+        )
+    }
+
+    fun calculateMolarMass() {
+        val state = _state.value
+        if (state.loading || state.elements.isEmpty()) {
+            _state.update {
+                it.copy(
+                    molarMassResult = null,
+                    formulaError = "元素数据正在加载，请稍后重试",
+                )
+            }
+            return
+        }
+        val result = MolarMassCalculator.calculate(state.formula, state.elements)
+        result.onSuccess { value ->
+            _state.update { current -> current.copy(molarMassResult = value, formulaError = null) }
+        }.onFailure { error ->
+            _state.update { current ->
+                current.copy(
+                    molarMassResult = null,
+                    formulaError = error.message ?: "化学式无法解析",
+                )
+            }
+        }
+    }
+
+    fun finishCompare() {
+        val origin = _state.value.compareOrigin
+        if (origin in setOf(AppScreen.TABLE, AppScreen.SAVED, AppScreen.DETAIL) &&
+            origin != AppScreen.COMPARE
+        ) {
+            navigateTo(origin)
+        } else {
+            navigateTo(AppScreen.TABLE)
+        }
+    }
+
+    fun openFromList(element: Element) {
+        val origin = if (_state.value.screen == AppScreen.SAVED) AppScreen.SAVED else AppScreen.TABLE
+        openElement(element, origin)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        if (_state.value.userDataClearing) return
+        val revision = ++latestThemeRevision
+        savedStateHandle[KEY_THEME_MODE] = mode.storageValue
+        _state.value = _state.value.copy(themeMode = mode, notice = null)
+        val write = userDataWrites.setPreference(PREF_THEME_MODE, mode.storageValue)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (write.await().isSuccess) {
+                persistedThemeMode = mode
+            } else {
+                val isLatestIntent = revision == latestThemeRevision
+                if (isLatestIntent) {
+                    savedStateHandle[KEY_THEME_MODE] = persistedThemeMode.storageValue
+                }
+                _state.update { current ->
+                    current.copy(
+                        themeMode = if (isLatestIntent) {
+                            persistedThemeMode
+                        } else {
+                            current.themeMode
+                        },
+                        notice = "主题偏好保存失败，已恢复最近一次已保存的设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setPreferGrid(value: Boolean) {
+        if (_state.value.userDataClearing) return
+        val revision = ++latestGridRevision
+        savedStateHandle[KEY_PREFER_GRID] = value
+        _state.value = _state.value.copy(preferGrid = value, notice = null)
+        val write = userDataWrites.setPreference(PREF_PREFER_GRID, value.toString())
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (write.await().isSuccess) {
+                persistedPreferGrid = value
+            } else {
+                val isLatestIntent = revision == latestGridRevision
+                if (isLatestIntent) {
+                    savedStateHandle[KEY_PREFER_GRID] = persistedPreferGrid
+                }
+                _state.update { current ->
+                    current.copy(
+                        preferGrid = if (isLatestIntent) {
+                            persistedPreferGrid
+                        } else {
+                            current.preferGrid
+                        },
+                        notice = "显示方式偏好保存失败，已恢复最近一次已保存的设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun consumeNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
+    fun exportUserData(uri: Uri) {
+        val current = _state.value
+        if (current.userDataClearing || current.noteSaving) {
+            _state.update { it.copy(notice = "正在保存本机数据，请稍后再导出。") }
+            return
+        }
+        _state.update {
+            it.copy(
+                userDataClearing = true,
+                notice = "正在生成用户数据备份…",
+            )
+        }
+        viewModelScope.launch {
+            val result = runCatching {
+                awaitUserDataWrites()
+                val json = withContext(Dispatchers.IO) {
+                    UserDataBackupCodec.encode(userDataStore.exportBackup())
+                }
+                withContext(Dispatchers.IO) {
+                    val resolver = applicationContext.contentResolver
+                    BackupFileWriter(
+                        openInput = { resolver.openInputStream(uri) },
+                        openOutput = {
+                            resolver.openOutputStream(uri, "w")
+                                ?: error("无法打开所选备份文件")
+                        },
+                        tempDirectory = applicationContext.cacheDir,
+                    ).writeUtf8(json)
+                }
+            }
+            result.onSuccess {
+                _state.update {
+                    it.copy(
+                        userDataClearing = false,
+                        notice = "收藏、笔记和外观偏好已导出。",
+                    )
+                }
+            }.onFailure { error ->
+                _state.update {
+                    it.copy(
+                        userDataClearing = false,
+                        notice = "导出失败：${error.message ?: "无法写入备份文件"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun importUserData(uri: Uri) {
+        val current = _state.value
+        if (current.userDataClearing || current.noteSaving) {
+            _state.update { it.copy(notice = "正在保存本机数据，请稍后再导入。") }
+            return
+        }
+        if (current.saveListLoading) {
+            _state.update { it.copy(notice = "正在读取收藏与笔记，请稍后再导入。") }
+            return
+        }
+        if (current.noteDraftDirty) {
+            _state.update { it.copy(notice = "请先保存或放弃未保存的笔记，再导入备份。") }
+            return
+        }
+        _state.update {
+            it.copy(
+                userDataClearing = true,
+                notice = "正在校验并导入用户数据备份…",
+            )
+        }
+        viewModelScope.launch {
+            val result = runCatching {
+                awaitUserDataWrites()
+                val json = withContext(Dispatchers.IO) {
+                    readUtf8Limited(uri, UserDataLimits.MAX_BACKUP_BYTES)
+                }
+                val backup = withContext(Dispatchers.IO) {
+                    UserDataBackupCodec.decode(json)
+                }
+                withContext(Dispatchers.IO) {
+                    userDataWrites.replaceUserData(backup).await().getOrThrow()
+                }
+                backup
+            }
+            result.onSuccess { backup ->
+                userDataMutationRevision++
+                noteLoadGeneration++
+                val themeMode = ThemeMode.fromStorage(backup.preferences[PREF_THEME_MODE])
+                val preferGrid = backup.preferences[PREF_PREFER_GRID]
+                    ?.toBooleanStrictOrNull()
+                    ?: true
+                persistedThemeMode = themeMode
+                persistedPreferGrid = preferGrid
+                latestThemeRevision++
+                latestGridRevision++
+                savedStateHandle[KEY_THEME_MODE] = themeMode.storageValue
+                savedStateHandle[KEY_PREFER_GRID] = preferGrid
+
+                val importedNotes = backup.notes
+                    .sortedBy { it.elementNumber }
+                    .map {
+                        SavedNote(
+                            elementNumber = it.elementNumber,
+                            text = it.text,
+                            updatedAt = it.updatedAtEpochMs,
+                        )
+                    }
+                val importedDraft = importedNotes
+                    .firstOrNull { it.elementNumber == _state.value.selectedElementNumber }
+                    ?.text
+                    .orEmpty()
+                setRestorableNoteDraft(importedDraft, dirty = false)
+                discardPersistedDraft()
+                savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = importedDraft.isNotBlank()
+                savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+                _state.update {
+                    it.copy(
+                        favorites = backup.favorites,
+                        savedNotes = importedNotes,
+                        noteDraft = importedDraft,
+                        noteDraftDirty = false,
+                        noteDraftHadContent = importedDraft.isNotBlank(),
+                        noteLoadPending = false,
+                        noteLoadFailed = false,
+                        noteError = null,
+                        noteErrorIsLoadFailure = false,
+                        saveListError = null,
+                        saveListLoading = false,
+                        userDataRecoveryAvailable = false,
+                        userDataClearing = false,
+                        themeMode = themeMode,
+                        preferGrid = preferGrid,
+                        notice = "用户数据已导入：${backup.favorites.size} 个收藏，" +
+                            "${backup.notes.size} 条笔记。",
+                    )
+                }
+            }.onFailure { error ->
+                _state.update {
+                    it.copy(
+                        userDataClearing = false,
+                        notice = "导入失败：${error.message ?: "备份文件无效"}。" +
+                            "请重新读取收藏与笔记以核对本机数据。",
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun awaitUserDataWrites() {
+        userDataWrites.awaitIdle()
+    }
+
+    private fun readUtf8Limited(uri: Uri, maxBytes: Int): String {
+        val input = applicationContext.contentResolver.openInputStream(uri)
+            ?: error("无法打开所选备份文件")
+        return input.use { UserDataBackupReader.readUtf8(it, maxBytes) }
+    }
+
+    private fun navigateTo(screen: AppScreen) {
+        savedStateHandle[KEY_SCREEN] = screen.name
+        _state.value = _state.value.copy(
+            screen = screen,
+            noteLoadPending = if (screen == AppScreen.NOTES) {
+                _state.value.noteLoadPending
+            } else {
+                false
+            },
+        )
+    }
+
+    private fun restoreSavedNote(elementNumber: Int) {
+        if (_state.value.screen == AppScreen.NOTES) {
+            _state.update { it.copy(noteLoadPending = true) }
+        }
+        savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+        loadNote(elementNumber)
+    }
+
+    private fun loadNote(elementNumber: Int) {
+        val generation = ++noteLoadGeneration
+        savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { userDataStore.note(elementNumber) }
+            }
+            result.onSuccess { note ->
+                applyLoadedNote(elementNumber, generation, note)
+            }.onFailure { error ->
+                applyNoteLoadFailure(
+                    elementNumber = elementNumber,
+                    generation = generation,
+                    error = error,
+                )
+            }
+        }
+    }
+
+    private fun applyLoadedNote(elementNumber: Int, generation: Int, note: String) {
+        if (generation != noteLoadGeneration) return
+        val current = _state.value
+        if (current.selectedElementNumber != elementNumber) return
+        if (current.noteDraftDirty) {
+            savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+            _state.update {
+                it.copy(
+                    noteLoadPending = false,
+                    noteLoadFailed = false,
+                    noteError = null,
+                    noteErrorIsLoadFailure = false,
+                )
+            }
+            return
+        }
+        setRestorableNoteDraft(note, dirty = false)
+        savedStateHandle[KEY_NOTE_LOAD_FAILED] = false
+        savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = note.isNotBlank()
+        _state.update {
+            it.copy(
+                noteDraft = note,
+                noteDraftHadContent = note.isNotBlank(),
+                noteLoadPending = false,
+                noteLoadFailed = false,
+                noteError = if (note.length > UserDataLimits.MAX_NOTE_LENGTH) {
+                    "这是一条旧版超长笔记（${note.length} 个 UTF-16 单元）。" +
+                        "内容已完整保留；删减到 ${UserDataLimits.MAX_NOTE_LENGTH} 字符以内后才能保存。"
+                } else {
+                    null
+                },
+                noteErrorIsLoadFailure = false,
+            )
+        }
+    }
+
+    private fun setRestorableNoteDraft(value: String, dirty: Boolean) {
+        val canRestore = value.length <= UserDataLimits.MAX_RESTORABLE_NOTE_DRAFT_LENGTH
+        savedStateHandle[KEY_NOTE_DRAFT] = if (canRestore) value else ""
+        savedStateHandle[KEY_NOTE_DRAFT_DIRTY] = dirty && canRestore
+    }
+
+    private fun clearPersistedDraftIfChangingElement(nextElementNumber: Int) {
+        val current = _state.value
+        if (current.selectedElementNumber == nextElementNumber) return
+        val persisted = persistedDraft
+        if (current.noteDraftDirty && current.selectedElementNumber in 1..118) {
+            persistCurrentDraft()
+        } else if (persisted != null && persisted.elementNumber != nextElementNumber) {
+            discardPersistedDraft()
+        }
+    }
+
+    private fun persistCurrentDraft() {
+        val current = _state.value
+        val elementNumber = current.selectedElementNumber
+        if (elementNumber !in 1..118 || !current.noteDraftDirty) {
+            return
+        }
+        val text = current.noteDraft
+        if (text.isBlank()) {
+            noteDraftPersistence.deleteNow()
+        } else {
+            noteDraftPersistence.scheduleLatest(elementNumber, text, delayMillis = 0)
+        }
+    }
+
+    private fun applyPersistedDraftIfReady() {
+        if (persistedDraftApplied || _state.value.loading) return
+        val draft = persistedDraft ?: return
+        val current = _state.value
+        if (current.selectedElementNumber != draft.elementNumber) {
+            discardPersistedDraft()
+            return
+        }
+        if (current.noteDraftDirty && current.noteDraft.isNotBlank()) {
+            persistedDraftApplied = true
+            return
+        }
+        val stored = current.savedNotes
+            .firstOrNull { it.elementNumber == draft.elementNumber }
+            ?.text
+            .orEmpty()
+        if (stored == draft.text) {
+            discardPersistedDraft()
+            persistedDraftApplied = true
+            return
+        }
+
+        val canRestoreToState = draft.text.length <=
+            UserDataLimits.MAX_RESTORABLE_NOTE_DRAFT_LENGTH
+        setRestorableNoteDraft(if (canRestoreToState) draft.text else "", dirty = true)
+        savedStateHandle[KEY_NOTE_DRAFT_DIRTY] = true
+        savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = true
+        _state.update {
+            it.copy(
+                noteDraft = draft.text,
+                noteDraftDirty = true,
+                noteDraftHadContent = true,
+                noteLoadPending = false,
+                noteLoadFailed = false,
+                noteError = null,
+                noteErrorIsLoadFailure = false,
+                notice = "已恢复上次未保存的笔记草稿。",
+            )
+        }
+        persistedDraftApplied = true
+    }
+
+    private fun scheduleDraftPersistence(elementNumber: Int, text: String) {
+        if (elementNumber !in 1..118 || text.isBlank()) return
+        noteDraftPersistence.scheduleLatest(
+            elementNumber = elementNumber,
+            text = text,
+            delayMillis = NOTE_DRAFT_WRITE_DEBOUNCE_MS,
+        ) { result ->
+            result.exceptionOrNull()?.let { error ->
+                if (!noteDraftPersistenceFailureNotified) {
+                    noteDraftPersistenceFailureNotified = true
+                    _state.update {
+                        it.copy(
+                            notice = "自动保存未保存草稿失败：${error.message ?: "本机存储不可写"}。" +
+                                "请及时点击“保存笔记”。",
+                        )
+                    }
+                }
+            } ?: run {
+                noteDraftPersistenceFailureNotified = false
+            }
+        }
+    }
+
+    private fun discardPersistedDraft() {
+        persistedDraft = null
+        persistedDraftApplied = false
+        noteDraftPersistence.deleteNow { result ->
+            result.exceptionOrNull()?.let { error ->
+                _state.update {
+                    it.copy(
+                        notice = "未能删除临时笔记草稿：${error.message ?: "本机存储不可写"}。" +
+                            "下次启动时可能再次出现该草稿。",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyNoteLoadFailure(
+        elementNumber: Int,
+        generation: Int,
+        error: Throwable,
+    ) {
+        if (generation != noteLoadGeneration) return
+        if (_state.value.selectedElementNumber != elementNumber) return
+        val current = _state.value
+        val preserveDirtyDraft = current.noteDraftDirty
+        val hadContent = preserveDirtyDraft &&
+            (current.noteDraftHadContent || current.noteDraft.isNotBlank())
+        savedStateHandle[KEY_NOTE_LOAD_FAILED] = true
+        savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = hadContent
+        _state.update {
+            it.copy(
+                noteDraft = if (preserveDirtyDraft) current.noteDraft else "",
+                noteDraftHadContent = hadContent,
+                noteLoadPending = false,
+                noteLoadFailed = true,
+                noteError = "读取本机笔记失败：${error.message ?: "数据库暂时不可读"}",
+                noteErrorIsLoadFailure = true,
+            )
+        }
+    }
+
+    private fun openPendingElementIfReady() {
+        val current = _state.value
+        if (current.loading || current.pendingElementNumber !in 1..118) return
+        if (current.screen == AppScreen.NOTES && current.noteSaving) return
+        if (current.screen == AppScreen.NOTES && current.noteDraftDirty) return
+        val element = current.elements.firstOrNull {
+            it.atomicNumber == current.pendingElementNumber
+        } ?: return
+        savedStateHandle[KEY_PENDING_ELEMENT] = 0
+        _state.update { it.copy(pendingElementNumber = 0) }
+        openElement(element)
+    }
+
+    private suspend fun reconcileFavoriteAfterFailure(
+        elementNumber: Int,
+        operationRevision: Long,
+    ) {
+        if (latestFavoriteRevisionByElement[elementNumber] != operationRevision || !dataLoaded) {
+            return
+        }
+        val favorites = withContext(Dispatchers.IO) {
+            runCatching { userDataStore.favoriteNumbers() }
+        }
+        if (latestFavoriteRevisionByElement[elementNumber] != operationRevision || !dataLoaded) {
+            return
+        }
+        favorites.onSuccess { stored ->
+            _state.update {
+                it.copy(
+                    favorites = if (elementNumber in stored) {
+                        it.favorites + elementNumber
+                    } else {
+                        it.favorites - elementNumber
+                    },
+                    notice = "收藏保存失败，已从本机数据库恢复真实状态。",
+                )
+            }
+        }.onFailure {
+            _state.update {
+                it.copy(notice = "收藏保存失败，且无法确认本机数据库状态，请重新进入收藏页检查。")
+            }
+        }
+    }
+
+    private companion object {
+        const val KEY_QUERY = "query"
+        const val KEY_CATEGORY = "category"
+        const val KEY_SCREEN = "screen"
+        const val KEY_SELECTED_ELEMENT = "selected_element"
+        const val KEY_DETAIL_ORIGIN = "detail_origin"
+        const val KEY_COMPARE_ORIGIN = "compare_origin"
+        const val KEY_COMPARE_NUMBERS = "compare_numbers"
+        const val KEY_NOTE_DRAFT = "note_draft"
+        const val KEY_NOTE_DRAFT_DIRTY = "note_draft_dirty"
+        const val KEY_NOTE_DRAFT_HAD_CONTENT = "note_draft_had_content"
+        const val KEY_NOTE_LOAD_FAILED = "note_load_failed"
+        const val KEY_PENDING_ELEMENT = "pending_element"
+        const val KEY_FORMULA = "formula"
+        const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_PREFER_GRID = "prefer_grid"
+        const val KEY_UPDATE_PENDING_PATH = "update_pending_path"
+        const val KEY_UPDATE_PENDING_VERSION_CODE = "update_pending_version_code"
+        const val KEY_UPDATE_PENDING_VERSION_NAME = "update_pending_version_name"
+        const val KEY_UPDATE_PENDING_APPLICATION_ID = "update_pending_application_id"
+        const val KEY_UPDATE_PENDING_APK_ASSET_NAME = "update_pending_apk_asset_name"
+        const val KEY_UPDATE_PENDING_SHA256 = "update_pending_sha256"
+        const val KEY_UPDATE_PENDING_BYTE_SIZE = "update_pending_byte_size"
+        const val KEY_UPDATE_PENDING_NOTES = "update_pending_notes"
+        const val KEY_UPDATE_PENDING_RELEASE_TAG = "update_pending_release_tag"
+        const val KEY_UPDATE_PENDING_RELEASE_PAGE = "update_pending_release_page"
+        const val KEY_UPDATE_PENDING_RELEASE_BODY = "update_pending_release_body"
+        const val KEY_UPDATE_PENDING_ASSET_URL = "update_pending_asset_url"
+        const val KEY_UPDATE_PENDING_ASSET_API_URL = "update_pending_asset_api_url"
+        val UPDATE_PENDING_KEYS = listOf(
+            KEY_UPDATE_PENDING_PATH,
+            KEY_UPDATE_PENDING_VERSION_CODE,
+            KEY_UPDATE_PENDING_VERSION_NAME,
+            KEY_UPDATE_PENDING_APPLICATION_ID,
+            KEY_UPDATE_PENDING_APK_ASSET_NAME,
+            KEY_UPDATE_PENDING_SHA256,
+            KEY_UPDATE_PENDING_BYTE_SIZE,
+            KEY_UPDATE_PENDING_NOTES,
+            KEY_UPDATE_PENDING_RELEASE_TAG,
+            KEY_UPDATE_PENDING_RELEASE_PAGE,
+            KEY_UPDATE_PENDING_RELEASE_BODY,
+            KEY_UPDATE_PENDING_ASSET_URL,
+            KEY_UPDATE_PENDING_ASSET_API_URL,
+        )
+        const val PREF_THEME_MODE = "theme_mode"
+        const val PREF_PREFER_GRID = "prefer_grid"
+        const val NOTE_DRAFT_WRITE_DEBOUNCE_MS = 600L
+    }
+}
+
+class AppViewModelFactory(
+    private val context: Context,
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(
+        modelClass: Class<T>,
+        extras: CreationExtras,
+    ): T {
+        val repository = ElementRepository(context.applicationContext)
+        val appContext = context.applicationContext
+        val store = UserDataServices.store(appContext)
+        val writes = UserDataServices.writeQueue(appContext)
+        val savedStateHandle = extras.createSavedStateHandle()
+        return AppViewModel(
+            repository = repository,
+            userDataStore = store,
+            userDataWrites = writes,
+            noteDrafts = NoteDraftStore(appContext),
+            savedStateHandle = savedStateHandle,
+            applicationContext = appContext,
+            updateClient = UpdateClient(
+                context = appContext,
+                latestReleaseApi = BuildConfig.UPDATE_LATEST_RELEASE_API,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                applicationId = BuildConfig.APPLICATION_ID,
+                manifestAssetName = BuildConfig.UPDATE_MANIFEST_ASSET_NAME,
+                apkAssetName = BuildConfig.UPDATE_APK_ASSET_NAME,
+            ),
+        ) as T
+    }
+}
+
+private data class ViewModelData(
+    val elements: List<Element>,
+    val isotopes: Map<Int, List<io.github.periodictable.maintain.data.Isotope>>,
+    val elementProperties: Map<Int, ElementProperties>,
+    val elementExtendedProperties: Map<Int, ElementExtendedProperties>,
+    val compounds: List<CompoundReference>,
+    val favorites: Set<Int>,
+    val notes: List<SavedNote>,
+    val preferGrid: Boolean?,
+    val themeMode: ThemeMode,
+    val rejectedIsotopes: Int,
+    val isotopeLoadFailed: Boolean,
+    val propertyLoadFailed: Boolean,
+    val extendedPropertyLoadFailed: Boolean,
+    val compoundLoadFailed: Boolean,
+    val rejectedCompounds: Int,
+    val userDataLoadFailed: Boolean,
+)
+
