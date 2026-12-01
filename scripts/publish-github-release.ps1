@@ -92,15 +92,28 @@ try {
     }
 
     $published = gh release view $Tag --repo $Repository `
-        --json assets,isLatest,isDraft,isPrerelease | ConvertFrom-Json
+        --json assets,isDraft,isPrerelease | ConvertFrom-Json
     $publishedAssetNames = @($published.assets | ForEach-Object { $_.name } | Sort-Object)
     $expectedAssetNames = @(@($ExpectedAssetName, "update.json") | Sort-Object)
+    $latestTag = gh api "/repos/$Repository/releases/latest" --jq ".tag_name"
     if (($publishedAssetNames -join "|") -ne ($expectedAssetNames -join "|") -or
-        -not $published.isLatest -or
+        $latestTag -ne $Tag -or
         $published.isDraft -or
         $published.isPrerelease
     ) {
         throw "Published release did not match the required latest asset contract."
+    }
+    $publishedAssets = @{}
+    $published.assets | ForEach-Object { $publishedAssets[$_.name] = $_ }
+    $manifestHash = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash
+    if ($publishedAssets[$ExpectedAssetName].size -ne $manifest.apkByteSize -or
+        $publishedAssets[$ExpectedAssetName].digest -ne
+            "sha256:$($stagedApkHash.ToLowerInvariant())" -or
+        $publishedAssets["update.json"].size -ne (Get-Item -LiteralPath $manifestPath).Length -or
+        $publishedAssets["update.json"].digest -ne
+            "sha256:$($manifestHash.ToLowerInvariant())"
+    ) {
+        throw "Published release assets did not match the staged sizes and SHA-256 values."
     }
 
     Write-Host "Published GitHub release: https://github.com/$Repository/releases/tag/$Tag"
