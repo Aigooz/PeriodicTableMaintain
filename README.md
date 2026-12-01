@@ -25,7 +25,7 @@
 - 最新 Release API：`https://api.github.com/repos/Aigooz/PeriodicTableMaintain/releases/latest`
 - Release 资产：`update.json` 与 `periodic-table-maintain-debug.apk`
 
-用户在“关于与隐私”中主动点击“检查更新”后，应用读取最新非草稿、非预发布 Release，按 `versionCode` 判断版本。下载阶段不设置人为 APK 大小上限、总下载时限、超时竞速或速度淘汰阈值；只会在网络、磁盘、校验、用户取消或系统安装器等真实失败条件下停止。APK 完整落盘后核对 `applicationId`、`versionCode`、字节数和 SHA-256，再由 Android 校验 APK 签名并执行升级。
+用户在“关于与隐私”中主动点击“检查更新”后，应用读取最新非草稿、非预发布 Release，按 `versionCode` 判断版本。下载阶段不设置人为 APK 大小上限、总下载时限、超时竞速或速度淘汰阈值；只会在网络、磁盘、校验、用户取消或系统安装器等真实失败条件下停止。APK 完整落盘后先核对资产名、精确字节数和 SHA-256，再读取 APK 本体的实际包名、`versionCode`、`versionName` 和签名证书集合；全部匹配后才交给系统安装器，由 Android 再执行一次签名和升级校验。
 
 首次从 `1.0.0-debug` 升级需要手动安装一次带更新入口的 `1.1.1-debug`。从该版本起，后续同包名、同签名 Debug 测试包可在应用内更新。不同 Debug 证书仍会被 Android 拒绝覆盖安装。
 
@@ -105,7 +105,7 @@ Debug 产物静态门禁：
 
 ```powershell
 .\scripts\create-update-manifest.ps1 `
-  -ApkPath .\dist\周期表维护版-debug.apk `
+  -ApkPath .\dist\periodic-table-maintain-debug.apk `
   -VersionCode 3 `
   -VersionName 1.1.1-debug `
   -ReleaseNotesPath .\release-notes\v1.1.1.md
@@ -114,7 +114,7 @@ Debug 产物静态门禁：
   -Tag v1.1.1 `
   -VersionCode 3 `
   -VersionName 1.1.1-debug `
-  -ApkPath .\dist\周期表维护版-debug.apk `
+  -ApkPath .\dist\periodic-table-maintain-debug.apk `
   -ReleaseNotesPath .\release-notes\v1.1.1.md `
   -ExpectedSignerSha256 "<current-debug-certificate-sha256>"
 ```

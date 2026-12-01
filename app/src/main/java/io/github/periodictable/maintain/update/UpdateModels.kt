@@ -9,6 +9,7 @@ data class ReleaseAsset(
     val name: String,
     val downloadUrl: String,
     val byteSize: Long,
+    val apiDownloadUrl: String? = null,
 )
 
 data class ReleaseInfo(
@@ -156,10 +157,13 @@ object GitHubReleaseParser {
             val asset = element.asJsonObject
             val downloadUrl = asset.requiredString("browser_download_url")
             validateReleaseAssetUrl(downloadUrl)
+            val apiDownloadUrl = asset.optionalString("url")
+                ?.also { validateReleaseAssetUrl(it) }
             ReleaseAsset(
                 name = asset.requiredString("name"),
                 downloadUrl = downloadUrl,
                 byteSize = asset.requiredLong("size"),
+                apiDownloadUrl = apiDownloadUrl,
             )
         }
     }
@@ -262,21 +266,45 @@ object GitHubReleaseParser {
     }
 
     private fun validateReleaseAssetUrl(value: String) {
+        GitHubUpdateUrls.validate(value, "Release 资产")
+    }
+}
+
+internal object GitHubUpdateUrls {
+    private val allowedHosts = setOf(
+        "github.com",
+        "api.github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    )
+
+    fun validate(value: String, label: String) {
         val uri = runCatching { URI(value) }.getOrElse {
-            throw UpdateException("Release 资产 URL 无效。")
+            throw UpdateException("$label URL 无效。")
         }
         if (uri.scheme?.lowercase(Locale.ROOT) != "https") {
-            throw UpdateException("Release 资产必须使用 HTTPS。")
+            throw UpdateException("$label 必须使用 HTTPS。")
+        }
+        if (uri.userInfo != null || (uri.port != -1 && uri.port != 443)) {
+            throw UpdateException("$label 使用了不允许的端口或用户信息。")
         }
         val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
-        if (host !in setOf(
-                "github.com",
-                "api.github.com",
-                "objects.githubusercontent.com",
-                "github-releases.githubusercontent.com",
-            )
-        ) {
-            throw UpdateException("Release 资产主机不在允许列表中：$host")
+        if (host !in allowedHosts) {
+            throw UpdateException("$label 主机不在允许列表中：$host")
         }
+    }
+
+    fun resolveRedirect(currentUrl: String, location: String?): String {
+        if (location.isNullOrBlank()) {
+            throw UpdateException("GitHub 重定向缺少 Location。")
+        }
+        val resolved = runCatching {
+            URI(currentUrl).resolve(location).toString()
+        }.getOrElse {
+            throw UpdateException("GitHub 重定向地址无效。", it)
+        }
+        validate(resolved, "GitHub 重定向")
+        return resolved
     }
 }

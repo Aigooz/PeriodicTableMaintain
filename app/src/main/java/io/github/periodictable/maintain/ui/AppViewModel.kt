@@ -33,8 +33,11 @@ import io.github.periodictable.maintain.data.UserDataStore
 import io.github.periodictable.maintain.data.UserDataWriteQueue
 import io.github.periodictable.maintain.BuildConfig
 import io.github.periodictable.maintain.update.PendingUpdate
+import io.github.periodictable.maintain.update.ReleaseAsset
+import io.github.periodictable.maintain.update.ReleaseInfo
 import io.github.periodictable.maintain.update.ReleaseLookupResult
 import io.github.periodictable.maintain.update.UpdateClient
+import io.github.periodictable.maintain.update.UpdateManifest
 import io.github.periodictable.maintain.update.UpdatePhase
 import io.github.periodictable.maintain.update.UpdateUiState
 import kotlinx.coroutines.Job
@@ -46,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 enum class ThemeMode(val storageValue: String) {
     SYSTEM("system"),
@@ -123,6 +127,7 @@ class AppViewModel(
     private val applicationContext: Context,
     private val updateClient: UpdateClient,
 ) : ViewModel() {
+    private val restoredPendingUpdate = restorePendingUpdate()
     private val _state = MutableStateFlow(
         MaintainState(
             query = savedStateHandle[KEY_QUERY] ?: "",
@@ -150,7 +155,22 @@ class AppViewModel(
             formula = savedStateHandle[KEY_FORMULA] ?: "",
             themeMode = ThemeMode.fromStorage(savedStateHandle[KEY_THEME_MODE]),
             preferGrid = savedStateHandle.get<Boolean>(KEY_PREFER_GRID) ?: true,
-            update = UpdateUiState(
+            update = restoredPendingUpdate?.let { pending ->
+                UpdateUiState(
+                    phase = UpdatePhase.READY_TO_INSTALL,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    releaseTag = pending.release.tagName,
+                    latestVersionName = pending.manifest.versionName,
+                    latestVersionCode = pending.manifest.versionCode,
+                    releaseNotes = pending.manifest.releaseNotes.ifBlank { pending.release.body },
+                    releaseUrl = pending.release.pageUrl,
+                    downloadedBytes = pending.manifest.apkByteSize,
+                    totalBytes = pending.manifest.apkByteSize,
+                    message = "已恢复待安装的更新包，可继续安装。",
+                    pending = pending,
+                )
+            } ?: UpdateUiState(
                 currentVersionName = BuildConfig.VERSION_NAME,
                 currentVersionCode = BuildConfig.VERSION_CODE,
             ),
@@ -170,6 +190,8 @@ class AppViewModel(
     private var dataLoaded = false
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    @Volatile
+    private var updateDownloadRequestId = 0L
     private var availableUpdate: ReleaseLookupResult.UpdateAvailable? = null
     private val noteDraftPersistence = NoteDraftPersistence(
         scope = viewModelScope,
@@ -698,10 +720,13 @@ class AppViewModel(
 
     fun checkForUpdates() {
         if (_state.value.update.isBusy) return
+        updateDownloadRequestId++
         updateDownloadJob?.cancel()
         updateDownloadJob = null
         updateClient.cancelActiveDownload()
         updateCheckJob?.cancel()
+        availableUpdate = null
+        clearPersistedPendingUpdate()
         _state.update {
             it.copy(
                 update = it.update.copy(
@@ -741,6 +766,7 @@ class AppViewModel(
                     }
                     is ReleaseLookupResult.UpToDate -> {
                         availableUpdate = null
+                        clearPersistedPendingUpdate()
                         _state.update {
                             it.copy(
                                 update = it.update.copy(
@@ -790,9 +816,11 @@ class AppViewModel(
 
     fun cancelUpdateDownload() {
         if (_state.value.update.phase != UpdatePhase.DOWNLOADING) return
+        updateDownloadRequestId++
         updateClient.cancelActiveDownload()
         updateDownloadJob?.cancel()
         updateDownloadJob = null
+        clearPersistedPendingUpdate()
         _state.update {
             it.copy(
                 update = it.update.copy(
@@ -808,8 +836,42 @@ class AppViewModel(
         _state.update {
             it.copy(
                 update = it.update.copy(
-                    phase = UpdatePhase.READY_TO_INSTALL,
+                    phase = UpdatePhase.INSTALLING,
                     message = "已打开系统安装器。安装完成后再检查版本。",
+                ),
+            )
+        }
+    }
+
+    fun beginUpdateInstall(): PendingUpdate? {
+        val update = _state.value.update
+        if (update.phase == UpdatePhase.INSTALLING) return null
+        val pending = update.pending
+        if (update.phase != UpdatePhase.READY_TO_INSTALL || pending == null ||
+            !pending.apkFile.isFile ||
+            pending.apkFile.length() != pending.manifest.apkByteSize
+        ) {
+            markUpdateFileMissing()
+            return null
+        }
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.INSTALLING,
+                    message = "正在打开系统安装器…",
+                ),
+            )
+        }
+        return pending
+    }
+
+    fun restoreUpdateAfterInstallerReturn() {
+        if (_state.value.update.phase != UpdatePhase.INSTALLING) return
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.READY_TO_INSTALL,
+                    message = "已返回应用；如安装未完成，可再次打开系统安装器。",
                 ),
             )
         }
@@ -824,6 +886,19 @@ class AppViewModel(
                 ),
             )
         }
+    }
+
+    fun markUpdateFileMissing() {
+        _state.update {
+            it.copy(
+                update = it.update.copy(
+                    phase = UpdatePhase.FAILED,
+                    pending = null,
+                    message = "更新缓存已不存在，请重新下载后再安装。",
+                ),
+            )
+        }
+        clearPersistedPendingUpdate()
     }
 
     fun markUpdateError(message: String) {
@@ -844,7 +919,10 @@ class AppViewModel(
     }
 
     private fun startUpdateDownload(result: ReleaseLookupResult.UpdateAvailable) {
+        val requestId = ++updateDownloadRequestId
+        updateClient.cancelActiveDownload()
         updateDownloadJob?.cancel()
+        clearPersistedPendingUpdate()
         _state.update {
             it.copy(
                 update = it.update.copy(
@@ -869,53 +947,65 @@ class AppViewModel(
                     updateClient.downloadAndVerify(
                         result = result,
                         onProgress = { downloaded, total ->
-                            _state.update {
-                                it.copy(
-                                    update = it.update.copy(
-                                        phase = UpdatePhase.DOWNLOADING,
-                                        downloadedBytes = downloaded,
-                                        totalBytes = total,
-                                    ),
+                            updateDownloadState(requestId) { update ->
+                                update.copy(
+                                    phase = UpdatePhase.DOWNLOADING,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total,
                                 )
                             }
                         },
                         onVerifying = {
-                            _state.update {
-                                it.copy(
-                                    update = it.update.copy(
-                                        phase = UpdatePhase.VERIFYING,
-                                        downloadedBytes = result.asset.byteSize,
-                                        totalBytes = result.asset.byteSize,
-                                        message = "下载完成，正在校验大小与 SHA-256…",
-                                    ),
+                            updateDownloadState(requestId) { update ->
+                                update.copy(
+                                    phase = UpdatePhase.VERIFYING,
+                                    downloadedBytes = result.asset.byteSize,
+                                    totalBytes = result.asset.byteSize,
+                                    message = "下载完成，正在校验大小与 SHA-256…",
                                 )
                             }
                         },
                     )
                 }
             }.onSuccess { pending: PendingUpdate ->
-                _state.update {
-                    it.copy(
-                        update = it.update.copy(
-                            phase = UpdatePhase.READY_TO_INSTALL,
-                            pending = pending,
-                            downloadedBytes = pending.manifest.apkByteSize,
-                            totalBytes = pending.manifest.apkByteSize,
-                            message = "更新包已校验，可以安装。",
-                        ),
+                if (requestId != updateDownloadRequestId) return@onSuccess
+                persistPendingUpdate(pending)
+                updateDownloadState(requestId) { update ->
+                    update.copy(
+                        phase = UpdatePhase.READY_TO_INSTALL,
+                        pending = pending,
+                        downloadedBytes = pending.manifest.apkByteSize,
+                        totalBytes = pending.manifest.apkByteSize,
+                        message = "更新包已校验，可以安装。",
                     )
                 }
             }.onFailure { error ->
                 if (error !is kotlinx.coroutines.CancellationException) {
-                    _state.update {
-                        it.copy(
-                            update = it.update.copy(
-                                phase = UpdatePhase.FAILED,
-                                message = error.message ?: "下载更新失败。",
-                            ),
+                    if (requestId == updateDownloadRequestId) {
+                        availableUpdate = null
+                        clearPersistedPendingUpdate()
+                    }
+                    updateDownloadState(requestId) { update ->
+                        update.copy(
+                            phase = UpdatePhase.FAILED,
+                            message = error.message ?: "下载更新失败。",
                         )
                     }
                 }
+            }
+        }
+    }
+
+    private fun updateDownloadState(
+        requestId: Long,
+        transform: (UpdateUiState) -> UpdateUiState,
+    ) {
+        if (requestId != updateDownloadRequestId) return
+        _state.update { state ->
+            if (requestId != updateDownloadRequestId) {
+                state
+            } else {
+                state.copy(update = transform(state.update))
             }
         }
     }
@@ -931,7 +1021,87 @@ class AppViewModel(
                     ),
                 )
             }
+            clearPersistedPendingUpdate()
         }
+    }
+
+    private fun persistPendingUpdate(pending: PendingUpdate) {
+        savedStateHandle[KEY_UPDATE_PENDING_PATH] = pending.apkFile.absolutePath
+        savedStateHandle[KEY_UPDATE_PENDING_VERSION_CODE] = pending.manifest.versionCode
+        savedStateHandle[KEY_UPDATE_PENDING_VERSION_NAME] = pending.manifest.versionName
+        savedStateHandle[KEY_UPDATE_PENDING_APPLICATION_ID] = pending.manifest.applicationId
+        savedStateHandle[KEY_UPDATE_PENDING_APK_ASSET_NAME] = pending.manifest.apkAssetName
+        savedStateHandle[KEY_UPDATE_PENDING_SHA256] = pending.manifest.sha256
+        savedStateHandle[KEY_UPDATE_PENDING_BYTE_SIZE] = pending.manifest.apkByteSize
+        savedStateHandle[KEY_UPDATE_PENDING_NOTES] = pending.manifest.releaseNotes
+        savedStateHandle[KEY_UPDATE_PENDING_RELEASE_TAG] = pending.release.tagName
+        savedStateHandle[KEY_UPDATE_PENDING_RELEASE_PAGE] = pending.release.pageUrl
+        savedStateHandle[KEY_UPDATE_PENDING_RELEASE_BODY] = pending.release.body
+        savedStateHandle[KEY_UPDATE_PENDING_ASSET_URL] = pending.asset.downloadUrl
+        savedStateHandle[KEY_UPDATE_PENDING_ASSET_API_URL] = pending.asset.apiDownloadUrl
+    }
+
+    private fun clearPersistedPendingUpdate() {
+        UPDATE_PENDING_KEYS.forEach { key ->
+            savedStateHandle.remove<Any>(key)
+        }
+    }
+
+    private fun restorePendingUpdate(): PendingUpdate? {
+        val path = savedStateHandle.get<String>(KEY_UPDATE_PENDING_PATH) ?: return null
+        val versionCode = savedStateHandle.get<Int>(KEY_UPDATE_PENDING_VERSION_CODE)
+            ?: return null
+        val versionName = savedStateHandle.get<String>(KEY_UPDATE_PENDING_VERSION_NAME)
+            ?: return null
+        val pendingApplicationId =
+            savedStateHandle.get<String>(KEY_UPDATE_PENDING_APPLICATION_ID) ?: return null
+        val apkAssetName = savedStateHandle.get<String>(KEY_UPDATE_PENDING_APK_ASSET_NAME)
+            ?: return null
+        val sha256 = savedStateHandle.get<String>(KEY_UPDATE_PENDING_SHA256) ?: return null
+        val byteSize = savedStateHandle.get<Long>(KEY_UPDATE_PENDING_BYTE_SIZE) ?: return null
+        val assetUrl = savedStateHandle.get<String>(KEY_UPDATE_PENDING_ASSET_URL) ?: return null
+        val apkFile = File(path)
+        if (versionCode <= BuildConfig.VERSION_CODE || byteSize < 1 || !apkFile.isFile) {
+            return null
+        }
+        if (pendingApplicationId != BuildConfig.APPLICATION_ID ||
+            apkAssetName != BuildConfig.UPDATE_APK_ASSET_NAME ||
+            !sha256.matches(Regex("[0-9A-Fa-f]{64}"))
+        ) {
+            return null
+        }
+        val updatesRoot = File(applicationContext.cacheDir, "updates").canonicalFile
+        val canonicalApk = runCatching { apkFile.canonicalFile }.getOrNull() ?: return null
+        if (canonicalApk.parentFile != updatesRoot || canonicalApk.length() != byteSize) {
+            return null
+        }
+        val asset = ReleaseAsset(
+            name = apkAssetName,
+            downloadUrl = assetUrl,
+            byteSize = byteSize,
+            apiDownloadUrl = savedStateHandle.get<String>(KEY_UPDATE_PENDING_ASSET_API_URL),
+        )
+        val release = ReleaseInfo(
+            tagName = savedStateHandle.get<String>(KEY_UPDATE_PENDING_RELEASE_TAG).orEmpty(),
+            pageUrl = savedStateHandle.get<String>(KEY_UPDATE_PENDING_RELEASE_PAGE).orEmpty(),
+            publishedAt = "",
+            body = savedStateHandle.get<String>(KEY_UPDATE_PENDING_RELEASE_BODY).orEmpty(),
+            assets = listOf(asset),
+        )
+        return PendingUpdate(
+            manifest = UpdateManifest(
+                versionCode = versionCode,
+                versionName = versionName,
+                applicationId = pendingApplicationId,
+                apkAssetName = apkAssetName,
+                sha256 = sha256,
+                apkByteSize = byteSize,
+                releaseNotes = savedStateHandle.get<String>(KEY_UPDATE_PENDING_NOTES).orEmpty(),
+            ),
+            asset = asset,
+            release = release,
+            apkFile = apkFile,
+        )
     }
 
     override fun onCleared() {
@@ -1812,6 +1982,34 @@ class AppViewModel(
         const val KEY_FORMULA = "formula"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_PREFER_GRID = "prefer_grid"
+        const val KEY_UPDATE_PENDING_PATH = "update_pending_path"
+        const val KEY_UPDATE_PENDING_VERSION_CODE = "update_pending_version_code"
+        const val KEY_UPDATE_PENDING_VERSION_NAME = "update_pending_version_name"
+        const val KEY_UPDATE_PENDING_APPLICATION_ID = "update_pending_application_id"
+        const val KEY_UPDATE_PENDING_APK_ASSET_NAME = "update_pending_apk_asset_name"
+        const val KEY_UPDATE_PENDING_SHA256 = "update_pending_sha256"
+        const val KEY_UPDATE_PENDING_BYTE_SIZE = "update_pending_byte_size"
+        const val KEY_UPDATE_PENDING_NOTES = "update_pending_notes"
+        const val KEY_UPDATE_PENDING_RELEASE_TAG = "update_pending_release_tag"
+        const val KEY_UPDATE_PENDING_RELEASE_PAGE = "update_pending_release_page"
+        const val KEY_UPDATE_PENDING_RELEASE_BODY = "update_pending_release_body"
+        const val KEY_UPDATE_PENDING_ASSET_URL = "update_pending_asset_url"
+        const val KEY_UPDATE_PENDING_ASSET_API_URL = "update_pending_asset_api_url"
+        val UPDATE_PENDING_KEYS = listOf(
+            KEY_UPDATE_PENDING_PATH,
+            KEY_UPDATE_PENDING_VERSION_CODE,
+            KEY_UPDATE_PENDING_VERSION_NAME,
+            KEY_UPDATE_PENDING_APPLICATION_ID,
+            KEY_UPDATE_PENDING_APK_ASSET_NAME,
+            KEY_UPDATE_PENDING_SHA256,
+            KEY_UPDATE_PENDING_BYTE_SIZE,
+            KEY_UPDATE_PENDING_NOTES,
+            KEY_UPDATE_PENDING_RELEASE_TAG,
+            KEY_UPDATE_PENDING_RELEASE_PAGE,
+            KEY_UPDATE_PENDING_RELEASE_BODY,
+            KEY_UPDATE_PENDING_ASSET_URL,
+            KEY_UPDATE_PENDING_ASSET_API_URL,
+        )
         const val PREF_THEME_MODE = "theme_mode"
         const val PREF_PREFER_GRID = "prefer_grid"
         const val NOTE_DRAFT_WRITE_DEBOUNCE_MS = 600L

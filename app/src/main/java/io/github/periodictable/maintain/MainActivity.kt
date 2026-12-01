@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Build
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -91,12 +92,17 @@ class MainActivity : ComponentActivity() {
     private val installPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
-        if (!installPermissionPending) return@registerForActivityResult
+        val pending = appViewModel.state.value.update.pending
+        if (!installPermissionPending && pending == null) return@registerForActivityResult
         installPermissionPending = false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
             packageManager.canRequestPackageInstalls()
         ) {
-            launchSystemInstaller()
+            if (pending != null) {
+                launchSystemInstaller(pending)
+            } else {
+                appViewModel.markUpdateFileMissing()
+            }
         } else {
             appViewModel.markUpdateInstallBlocked(
                 "尚未允许安装未知应用。请授权后再次点击“安装更新”。",
@@ -180,6 +186,11 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        appViewModel.restoreUpdateAfterInstallerReturn()
+    }
+
     private fun consumeRequestedElement(intent: Intent) {
         if (intent.action != WidgetContract.ACTION_OPEN_ELEMENT) return
         val requested = intent.getIntExtra(WidgetContract.ELEMENT_NUMBER_EXTRA, 0)
@@ -190,11 +201,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun installDownloadedUpdate() {
-        val pending = appViewModel.state.value.update.pending
-        if (pending == null || !pending.apkFile.isFile) {
-            appViewModel.markUpdateInstallBlocked("更新缓存不存在，请重新下载。")
-            return
-        }
+        val pending = appViewModel.beginUpdateInstall() ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !packageManager.canRequestPackageInstalls()
         ) {
@@ -212,13 +219,12 @@ class MainActivity : ComponentActivity() {
                 }
             return
         }
-        launchSystemInstaller()
+        launchSystemInstaller(pending)
     }
 
-    private fun launchSystemInstaller() {
-        val pending = appViewModel.state.value.update.pending
-        if (pending == null || !pending.apkFile.isFile) {
-            appViewModel.markUpdateInstallBlocked("更新缓存不存在，请重新下载。")
+    private fun launchSystemInstaller(pending: io.github.periodictable.maintain.update.PendingUpdate) {
+        if (!pending.apkFile.isFile) {
+            appViewModel.markUpdateFileMissing()
             return
         }
         runCatching {
@@ -230,11 +236,15 @@ class MainActivity : ComponentActivity() {
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 clipData = ClipData.newRawUri("PeriodicTableMaintain update", uri)
-                addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_ACTIVITY_NEW_TASK,
-                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+            val systemInstaller = packageManager.queryIntentActivities(intent, 0)
+                .firstOrNull { candidate ->
+                    candidate.activityInfo.applicationInfo.flags and
+                        ApplicationInfo.FLAG_SYSTEM != 0
+                }
+                ?: error("未找到可用的系统 APK 安装器")
+            intent.setPackage(systemInstaller.activityInfo.packageName)
             startActivity(intent)
         }.onSuccess {
             appViewModel.markUpdateInstallerOpened()

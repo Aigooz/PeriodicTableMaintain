@@ -771,7 +771,9 @@ private fun UpdateCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                UpdatePhase.VERIFYING -> {
+                UpdatePhase.VERIFYING,
+                UpdatePhase.INSTALLING,
+                -> {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 else -> Unit
@@ -806,13 +808,18 @@ private fun UpdateCard(
                             Text("停止下载")
                         }
                     }
-                    UpdatePhase.READY_TO_INSTALL,
-                    UpdatePhase.INSTALLING,
-                    -> {
+                    UpdatePhase.READY_TO_INSTALL -> {
                         Button(onClick = onInstallUpdate) {
                             Icon(Icons.Default.SystemUpdate, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text("安装更新")
+                        }
+                    }
+                    UpdatePhase.INSTALLING -> {
+                        Button(onClick = {}, enabled = false) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("正在打开安装器")
                         }
                     }
                     UpdatePhase.FAILED -> {

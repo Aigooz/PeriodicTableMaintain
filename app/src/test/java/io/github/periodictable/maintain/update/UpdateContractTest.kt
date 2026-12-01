@@ -16,6 +16,10 @@ class UpdateContractTest {
         assertEquals("https://github.com/Aigooz/PeriodicTableMaintain/releases/tag/v1.1.0", release.pageUrl)
         assertEquals(2, release.assets.size)
         assertEquals("update.json", release.assets.first().name)
+        assertEquals(
+            "https://api.github.com/repos/Aigooz/PeriodicTableMaintain/releases/assets/1",
+            release.assets.first().apiDownloadUrl,
+        )
     }
 
     @Test
@@ -115,6 +119,50 @@ class UpdateContractTest {
     }
 
     @Test
+    fun gitHubReleaseAssetRedirectHostIsAllowed() {
+        GitHubUpdateUrls.validate(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/example",
+            "测试重定向",
+        )
+    }
+
+    @Test
+    fun redirectToUntrustedHostIsRejected() {
+        val error = assertThrows(UpdateException::class.java) {
+            GitHubUpdateUrls.resolveRedirect(
+                currentUrl = "https://github.com/example",
+                location = "https://attacker.example/update.apk",
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("主机"))
+    }
+
+    @Test
+    fun redirectToHttpIsRejected() {
+        val error = assertThrows(UpdateException::class.java) {
+            GitHubUpdateUrls.resolveRedirect(
+                currentUrl = "https://github.com/example",
+                location = "http://release-assets.githubusercontent.com/example",
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("HTTPS"))
+    }
+
+    @Test
+    fun redirectToUnexpectedPortIsRejected() {
+        val error = assertThrows(UpdateException::class.java) {
+            GitHubUpdateUrls.resolveRedirect(
+                currentUrl = "https://github.com/example",
+                location = "https://github.com:8443/example",
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("端口"))
+    }
+
+    @Test
     fun httpReleasePageIsRejected() {
         val error = assertThrows(UpdateException::class.java) {
             GitHubReleaseParser.parseRelease(
@@ -153,11 +201,13 @@ class UpdateContractTest {
           "assets": [
             {
               "name": "update.json",
+              "url": "https://api.github.com/repos/Aigooz/PeriodicTableMaintain/releases/assets/1",
               "browser_download_url": "$manifestUrl",
               "size": 512
             },
             {
               "name": "periodic-table-maintain-debug.apk",
+              "url": "https://api.github.com/repos/Aigooz/PeriodicTableMaintain/releases/assets/2",
               "browser_download_url": "https://github.com/Aigooz/PeriodicTableMaintain/releases/download/v1.1.0/periodic-table-maintain-debug.apk",
               "size": $apkAssetSize
             }

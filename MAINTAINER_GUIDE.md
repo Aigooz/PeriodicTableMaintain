@@ -77,7 +77,8 @@ Python 转换器属于维护工具，不进入 APK 运行时；应用本身不�
 - Debug 构建的 `PreviewActivity` 已通过 source-set manifest 的 `tools:node="remove"` 移除；发布门禁仍要检查最终合并 Manifest。
 - `scripts/verify-release.ps1` 会核对 `allowBackup=false`、`fullBackupContent=false`、备份规则目标与精确排除域、Widget metadata 目标及完整 action 集合；相关负向夹具由 `scripts/tests/verify-release.Tests.ps1` 覆盖。
 - 禁止重新引入 Firebase、自动轮询更新、远程图片 URL、日志中的笔记内容、外部存储或唤醒锁权限。网络权限只允许服务固定 `Aigooz/PeriodicTableMaintain` GitHub Releases 更新。
-- 更新 APK 不得设置人为大小上限、总时间熔断或速度淘汰阈值。只能因网络、磁盘、完整性校验、用户取消或系统安装失败而停止；完整下载后必须校验 `applicationId`、`versionCode`、资产名、字节数和 SHA-256。
+- 更新 APK 不得设置人为文件大小上限、总时间熔断或速度淘汰阈值。清单中的精确字节数是完整性边界，不是大小熔断。只能因网络、磁盘、完整性校验、用户取消或系统安装失败而停止；完整下载后必须校验 `applicationId`、`versionCode`、`versionName`、证书指纹、资产名、字节数和 SHA-256，再由 Android 系统执行安装校验。
+- GitHub 重定向必须逐跳校验；只允许固定 GitHub Release 主机及其官方资产域，并禁止降级为 HTTP。元数据可有独立的小上限，不得把该上限应用到 APK 本体。
 - FileProvider 必须保持 `exported=false`、`grantUriPermissions=true`，authority 必须为当前包名加 `.update_files`，只允许 `cache-path` 的 `updates/`。
 - 当前工程没有 release keystore。正式发布必须独立注入签名配置，并确认 `apksigner` 不显示 `CN=Android Debug`。
 - 不要提交 keystore、口令、Firebase token、API key 或签名私钥。

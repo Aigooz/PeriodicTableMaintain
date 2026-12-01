@@ -6,11 +6,12 @@
 
 | 检查 | 结果 |
 | --- | --- |
-| `:app:testDebugUnitTest` | 106 项通过，0 失败、0 错误、0 跳过（17 个测试套件） |
+| `:app:testDebugUnitTest` | 120 项通过，0 失败、0 错误、0 跳过（18 个测试套件） |
 | `:app:connectedDebugAndroidTest` | 20 项通过，0 失败、0 错误、0 跳过 |
 | `:app:lintDebug` | `No issues found.` |
 | `:app:assembleDebug`、`:app:assembleDebugAndroidTest` | 通过 |
-| `scripts/tests/verify-release.Tests.ps1` | 16 项通过 |
+| `scripts/tests/verify-release.Tests.ps1` | 22 项通过 |
+| `scripts/tests/update-manifest.Tests.ps1` | 1 项通过 |
 | `scripts/verify-release.ps1 -Mode Debug` | 通过 |
 | `test_convert_legacy_notes.py` | 6 项通过 |
 
@@ -20,10 +21,10 @@
 
 - 路径：`dist/周期表维护版-debug.apk`
 - 包名：`io.github.periodictable.maintain.debug`
-- 版本：`1 / 1.0.0-debug`
+- 版本：`3 / 1.1.1-debug`
 - 目标 SDK：36
-- 大小：`21733775` bytes
-- SHA-256：`6C0AF26B05E7D4E4F897B1A63875D65697A26B90B20E711F0317E922F4FF2E3A`
+- 大小：`21740157` bytes
+- SHA-256：`9A48D934CD0E3F2EAA3785F089671EBB615E7143C0E3F3BE0D4A787520ACA88A`
 - 签名：Android Debug RSA 2048，APK Signature Scheme v1 与 v2 验证通过
 
 这是 **Debug 签名**，只用于本地评审和测试，不是正式发布包。
@@ -41,6 +42,16 @@
 - 物理状态、简要用途和安全提示是教育性索引内容；`compound_references.json` 的内容许可标记为 `TBD`，正式发布前仍需权利复核。
 
 ## 模拟器人工验收
+
+## 软件内更新验收
+
+- 固定发布源：`Aigooz/PeriodicTableMaintain` 的 GitHub Releases。
+- 仅在用户点击“检查更新”时访问网络；启动、小组件和后台流程不会自动轮询。
+- APK 下载不使用大小上限、总下载时长限制或速度淘汰阈值；下载连接和读取超时为无限。
+- 下载过程逐跳校验 HTTPS 与 GitHub 官方主机，允许 `release-assets.githubusercontent.com` 等 Release 资产域。
+- 完整下载后核对资产名、精确字节数、SHA-256、APK 内实际包名、`versionCode`、`versionName` 和签名证书集合，再交给 Android 系统安装器。
+- FileProvider 仅暴露 `cache/updates/`；权限页返回、安装器返回、缓存丢失和取消后重试均有恢复路径。
+- 更新协议单测 14 项通过。模拟器端升级将在 GitHub Release 发布后使用既有 `Codex_Standard_API35` 验收。
 
 在 `emulator-5554` 上使用显式 action `io.github.periodictable.maintain.action.OPEN_ELEMENT` 直达元素详情，分别检查 1.0 与 2.0 系统字号：
 
@@ -77,6 +88,7 @@
 - 化学物质索引是教育性离线集合，不替代实验、医疗、危险品处置或精密分析资料；同一化学式可能对应多个异构体或水合状态。
 - NIST ASD 离线再分发、Taha 上游编译来源、Mendeleev 字段上游权利、ASE 参考表权利以及 Bowser/PubChem 记录级许可仍需在正式发布前逐项确认。
 - 未构建、签名或分发 release APK。
+- GitHub 软件内更新当前为 Debug 测试通道，使用 Android Debug 证书；不能视为正式生产发布通道。正式发布前仍需独立 Release keystore 和签名迁移方案。
 - 未执行完整 TalkBack 语音顺序、焦点落点和真实手势测试。
 - 未执行依赖 CVE 扫描、SBOM 生成或所有 Android API 级别的设备矩阵。
 - 未验证 Widget 在桌面实际添加、点击和跨午夜刷新中的完整端到端表现。
