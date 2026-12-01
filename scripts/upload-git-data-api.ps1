@@ -13,7 +13,7 @@ try {
         throw "The worktree must be clean before uploading a Git snapshot."
     }
     $head = (git rev-parse HEAD).Trim()
-    $message = (git log -1 --pretty=%B).Trim()
+    $message = (@(git log -1 --pretty=%B) -join "`n").Trim()
     $token = (gh auth token).Trim()
     if ([string]::IsNullOrWhiteSpace($token)) {
         throw "gh is not authenticated."
@@ -123,10 +123,14 @@ try {
         }
     }
 
+    $parents = [System.Collections.Generic.List[string]]::new()
+    if ($remoteHead) {
+        $parents.Add([string]$remoteHead)
+    }
     $commitPayload = [ordered]@{
         message = $message
         tree = $tree.sha
-        parents = if ($remoteHead) { @($remoteHead) } else { @() }
+        parents = [object[]]$parents.ToArray()
     }
     $commit = Invoke-RestMethod `
         -Uri "$apiRoot/git/commits" `
