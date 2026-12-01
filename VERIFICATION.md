@@ -51,7 +51,22 @@
 - 下载过程逐跳校验 HTTPS 与 GitHub 官方主机，允许 `release-assets.githubusercontent.com` 等 Release 资产域。
 - 完整下载后核对资产名、精确字节数、SHA-256、APK 内实际包名、`versionCode`、`versionName` 和签名证书集合，再交给 Android 系统安装器。
 - FileProvider 仅暴露 `cache/updates/`；权限页返回、安装器返回、缓存丢失和取消后重试均有恢复路径。
-- 更新协议单测 14 项通过。模拟器端升级将在 GitHub Release 发布后使用既有 `Codex_Standard_API35` 验收。
+- 更新协议单测 14 项通过。
+- GitHub `/releases/latest` 返回 `v1.1.1`；Release 为正式发布状态，包含且仅包含 `periodic-table-maintain-debug.apk` 与 `update.json`。APK 资产为 `21740157` bytes、SHA-256 `9a48d934cd0e3f2eaa3785f089671ebb615e7143c0e3f3be0d4a787520aca88a`。
+- 2026-12-01 在既有 API 35 AVD `Codex_Standard_API35`（`emulator-5554`）完成真实端到端升级：从 `1.1.0-debug (2)` 点击“检查更新”，发现 `1.1.1-debug (v1.1.1)`，下载完整 APK 并通过应用内大小、SHA-256、包名、版本与签名预检；首次点击安装进入系统“允许安装未知应用”页，授权返回后由系统安装器确认升级。
+- 系统安装成功后版本为 `3 / 1.1.1-debug`；`firstInstallTime` 始终为 `2026-11-30 18:26:45`，说明是原位覆盖升级而非全新安装，应用数据目录未清除。再次点击“检查更新”显示“已是最新版本。”
+
+更新端到端截图位于 `evidence/update-e2e/`：
+
+- `10-about-page.png`
+- `12-check-result.png`
+- `13-download-start.png`
+- `14-download-progress.png`
+- `16-system-installer.png`
+- `17-system-installer-stage.png`
+- `18-post-install.png`
+- `21-updated-about.png`
+- `22-already-latest.png`
 
 在 `emulator-5554` 上使用显式 action `io.github.periodictable.maintain.action.OPEN_ELEMENT` 直达元素详情，分别检查 1.0 与 2.0 系统字号：
 
