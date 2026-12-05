@@ -182,29 +182,29 @@ object GitHubReleaseParser {
         apkAssetName: String,
     ) {
         if (manifest.versionCode < 1) {
-            throw UpdateException("update.json 的 versionCode 无效。")
+            throw UpdateException("更新清单中的版本代码无效。")
         }
         if (manifest.versionName.isBlank()) {
-            throw UpdateException("update.json 的 versionName 不能为空。")
+            throw UpdateException("更新清单中的版本名称不能为空。")
         }
         if (manifest.applicationId != applicationId) {
-            throw UpdateException("update.json 的 applicationId 与当前安装包不匹配。")
+            throw UpdateException("更新清单中的应用标识与当前安装包不匹配。")
         }
         if (manifest.apkAssetName != apkAssetName) {
-            throw UpdateException("update.json 指向了错误的 APK 资产。")
+            throw UpdateException("更新清单指向了错误的安装包文件。")
         }
         if (manifest.apkByteSize < 1) {
-            throw UpdateException("update.json 的 apkByteSize 无效。")
+            throw UpdateException("更新清单中的安装包大小无效。")
         }
         if (!manifest.normalizedSha256().matches(Regex("[0-9A-F]{64}"))) {
-            throw UpdateException("update.json 的 SHA-256 格式无效。")
+            throw UpdateException("更新清单中的安全摘要格式无效。")
         }
     }
 
     private fun validateAsset(asset: ReleaseAsset, manifest: UpdateManifest) {
         if (asset.byteSize != manifest.apkByteSize) {
             throw UpdateException(
-                "GitHub 资产大小与 update.json 不一致：" +
+                "GitHub 文件大小与更新清单不一致：" +
                     "${asset.byteSize} / ${manifest.apkByteSize} 字节。",
             )
         }

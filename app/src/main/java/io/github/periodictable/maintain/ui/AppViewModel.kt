@@ -16,14 +16,19 @@ import io.github.periodictable.maintain.data.ElementJsonParser
 import io.github.periodictable.maintain.data.ElementProperties
 import io.github.periodictable.maintain.data.ElementPropertyData
 import io.github.periodictable.maintain.data.ElementRepository
+import io.github.periodictable.maintain.data.ElementSortField
+import io.github.periodictable.maintain.data.sortElements
 import io.github.periodictable.maintain.data.IsotopeParseResult
 import io.github.periodictable.maintain.data.MolarMassCalculator
 import io.github.periodictable.maintain.data.MolarMassResult
+import io.github.periodictable.maintain.data.MolecularDipoleData
 import io.github.periodictable.maintain.data.NoteDraftPersistence
 import io.github.periodictable.maintain.data.NoteDraftStore
 import io.github.periodictable.maintain.data.NoteWritePolicy
+import io.github.periodictable.maintain.data.RestoredNoteDraft
 import io.github.periodictable.maintain.data.SavedNote
 import io.github.periodictable.maintain.data.BackupFileWriter
+import io.github.periodictable.maintain.data.ChemistryReferenceData
 import io.github.periodictable.maintain.data.CompoundReference
 import io.github.periodictable.maintain.data.UserDataBackupReader
 import io.github.periodictable.maintain.data.UserDataBackupCodec
@@ -43,6 +48,9 @@ import io.github.periodictable.maintain.update.UpdateUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,6 +77,10 @@ data class MaintainState(
     val compareNumbers: List<Int> = emptyList(),
     val isotopes: Map<Int, List<io.github.periodictable.maintain.data.Isotope>> = emptyMap(),
     val elementProperties: Map<Int, ElementProperties> = emptyMap(),
+    val elementPropertySources: Map<
+        String,
+        io.github.periodictable.maintain.data.ElementPropertySource,
+        > = emptyMap(),
     val elementExtendedProperties: Map<Int, ElementExtendedProperties> = emptyMap(),
     val query: String = "",
     val category: ElementCategory? = null,
@@ -77,6 +89,8 @@ data class MaintainState(
     val screen: AppScreen = AppScreen.TABLE,
     val detailOrigin: AppScreen = AppScreen.TABLE,
     val compareOrigin: AppScreen = AppScreen.TABLE,
+    val toolOrigin: AppScreen = AppScreen.TABLE,
+    val calculatorOrigin: AppScreen = AppScreen.TABLE,
     val compare: List<Element> = emptyList(),
     val noteDraft: String = "",
     val noteDraftDirty: Boolean = false,
@@ -95,9 +109,19 @@ data class MaintainState(
     val molarMassResult: MolarMassResult? = null,
     val formulaError: String? = null,
     val compounds: List<CompoundReference> = emptyList(),
+    val chemistryReferences: ChemistryReferenceData = ChemistryReferenceData(),
+    val molecularDipoles: MolecularDipoleData = MolecularDipoleData(),
     val compoundDataWarning: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val preferGrid: Boolean = true,
+    val tableForm: PeriodicTableForm = PeriodicTableForm.IUPAC,
+    val cellMetric: ElementCellMetric = ElementCellMetric.NONE,
+    val sortField: ElementSortField? = null,
+    val sortAscending: Boolean = true,
+    val lanthanidesExpanded: Boolean = true,
+    val actinidesExpanded: Boolean = true,
+    val tableZoom: Float = PeriodicTablePreferences.DEFAULT_ZOOM,
+    val sortOptionsOpen: Boolean = false,
     val dataWarning: String? = null,
     val userDataRecoveryAvailable: Boolean = false,
     val userDataClearing: Boolean = false,
@@ -115,7 +139,36 @@ enum class AppScreen {
     SAVED,
     CHEMISTRY,
     CALCULATOR,
+    ISOTOPES,
+    REFERENCE_TABLES,
+    REACTIONS,
     ABOUT,
+}
+
+internal fun calculatorReturnTarget(
+    origin: AppScreen,
+    hasSelectedElement: Boolean,
+): AppScreen = when (origin) {
+    AppScreen.DETAIL -> if (hasSelectedElement) AppScreen.DETAIL else AppScreen.TABLE
+    AppScreen.TABLE,
+    AppScreen.SAVED,
+    AppScreen.CHEMISTRY,
+    AppScreen.ABOUT,
+    -> origin
+    else -> AppScreen.TABLE
+}
+
+internal fun toolReturnTarget(
+    origin: AppScreen,
+    hasSelectedElement: Boolean,
+): AppScreen = when (origin) {
+    AppScreen.DETAIL -> if (hasSelectedElement) AppScreen.DETAIL else AppScreen.TABLE
+    AppScreen.TABLE,
+    AppScreen.ABOUT,
+    AppScreen.CHEMISTRY,
+    AppScreen.SAVED,
+    -> origin
+    else -> AppScreen.TABLE
 }
 
 class AppViewModel(
@@ -143,6 +196,12 @@ class AppViewModel(
             compareOrigin = savedStateHandle.get<String>(KEY_COMPARE_ORIGIN)
                 ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
                 ?: AppScreen.TABLE,
+            toolOrigin = savedStateHandle.get<String>(KEY_TOOL_ORIGIN)
+                ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
+                ?: AppScreen.TABLE,
+            calculatorOrigin = savedStateHandle.get<String>(KEY_CALCULATOR_ORIGIN)
+                ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
+                ?: AppScreen.TABLE,
             noteDraft = savedStateHandle[KEY_NOTE_DRAFT] ?: "",
             noteDraftDirty = savedStateHandle.get<Boolean>(KEY_NOTE_DRAFT_DIRTY) ?: false,
             noteDraftHadContent = savedStateHandle.get<Boolean>(KEY_NOTE_DRAFT_HAD_CONTENT) ?: false,
@@ -155,6 +214,24 @@ class AppViewModel(
             formula = savedStateHandle[KEY_FORMULA] ?: "",
             themeMode = ThemeMode.fromStorage(savedStateHandle[KEY_THEME_MODE]),
             preferGrid = savedStateHandle.get<Boolean>(KEY_PREFER_GRID) ?: true,
+            tableForm = PeriodicTableForm.fromStorage(savedStateHandle[KEY_TABLE_FORM]),
+            cellMetric = ElementCellMetric.fromStorage(savedStateHandle[KEY_CELL_METRIC]),
+            sortField = savedStateHandle.get<String>(KEY_SORT_FIELD)
+                ?.let { value -> ElementSortField.entries.firstOrNull { it.name == value } },
+            sortAscending = savedStateHandle.get<Boolean>(KEY_SORT_ASCENDING) ?: true,
+            lanthanidesExpanded = savedStateHandle.get<Boolean>(KEY_LANTHANIDES_EXPANDED)
+                ?: savedStateHandle.get<Boolean>(KEY_SHOW_FBLOCK)
+                ?: true,
+            actinidesExpanded = savedStateHandle.get<Boolean>(KEY_ACTINIDES_EXPANDED)
+                ?: savedStateHandle.get<Boolean>(KEY_SHOW_FBLOCK)
+                ?: true,
+            tableZoom = savedStateHandle.get<Float>(KEY_TABLE_ZOOM)
+                ?.takeIf(Float::isFinite)
+                ?.coerceIn(
+                    PeriodicTablePreferences.MIN_ZOOM,
+                    PeriodicTablePreferences.MAX_ZOOM,
+                )
+                ?: PeriodicTablePreferences.DEFAULT_ZOOM,
             update = restoredPendingUpdate?.let { pending ->
                 UpdateUiState(
                     phase = UpdatePhase.READY_TO_INSTALL,
@@ -178,16 +255,35 @@ class AppViewModel(
     )
     val state: StateFlow<MaintainState> = _state.asStateFlow()
     private var noteLoadGeneration = 0
-    private var persistedDraft: io.github.periodictable.maintain.data.RestoredNoteDraft? = null
+    private var persistedDraft: RestoredNoteDraft? = null
     private var persistedDraftApplied = false
     private var favoriteIntentRevision = 0L
     private val latestFavoriteRevisionByElement = mutableMapOf<Int, Long>()
     private var latestThemeRevision = 0L
     private var latestGridRevision = 0L
+    private var latestTableRevision = 0L
+    private var latestMetricRevision = 0L
+    private var latestSortFieldRevision = 0L
+    private var latestSortDirectionRevision = 0L
+    private var latestLanthanideRevision = 0L
+    private var latestActinideRevision = 0L
+    private var latestZoomRevision = 0L
     private var userDataMutationRevision = 0L
+    private var loadGeneration = 0
     private var persistedThemeMode = _state.value.themeMode
     private var persistedPreferGrid = _state.value.preferGrid
+    private var persistedTableForm = _state.value.tableForm
+    private var persistedCellMetric = _state.value.cellMetric
+    private var persistedSortField = _state.value.sortField
+    private var persistedSortAscending = _state.value.sortAscending
+    private var persistedLanthanidesExpanded = _state.value.lanthanidesExpanded
+    private var persistedActinidesExpanded = _state.value.actinidesExpanded
+    private var persistedTableZoom = _state.value.tableZoom
+    private var tableZoomPersistJob: Job? = null
     private var dataLoaded = false
+    private var supplementaryDataLoaded = false
+    private var userDataLoadJob: Job? = null
+    private var supplementaryLoadJob: Job? = null
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
     @Volatile
@@ -239,140 +335,485 @@ class AppViewModel(
     }
 
     fun reload() {
+        if (_state.value.loading) return
+        loadGeneration++
+        dataLoaded = false
+        supplementaryDataLoaded = false
+        userDataLoadJob?.cancel()
+        userDataLoadJob = null
+        supplementaryLoadJob?.cancel()
+        supplementaryLoadJob = null
         _state.update { it.copy(loading = true, error = null) }
         loadData()
     }
 
-    private fun loadData() {
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val elements = repository.elements
-                    val issues = ElementJsonParser.validate(elements)
-                    check(issues.isEmpty()) { issues.joinToString("；") }
-                    val isotopeResult = runCatching { repository.isotopeData }
-                    val isotopeData = isotopeResult.getOrElse { IsotopeParseResult(emptyMap(), 0) }
-                    val propertiesResult = runCatching { repository.elementProperties }
-                    val propertyData = propertiesResult.getOrElse { ElementPropertyData() }
-                    val extendedPropertiesResult = runCatching { repository.elementExtendedProperties }
-                    val extendedPropertyData = extendedPropertiesResult.getOrElse {
-                        ElementExtendedPropertyData()
-                    }
-                    val compoundReferencesResult = runCatching { repository.compoundReferences }
-                    val compoundReferenceData = compoundReferencesResult.getOrElse {
-                        io.github.periodictable.maintain.data.CompoundReferenceData()
-                    }
-                    val preferencesResult = runCatching { userDataStore.allPreferences() }
-                    val favoritesResult = runCatching { userDataStore.favoriteNumbers() }
-                    val notesResult = runCatching { userDataStore.notes() }
-                    val preferences = preferencesResult.getOrDefault(emptyMap())
-                    ViewModelData(
-                        elements = elements,
-                        isotopes = isotopeData.byElement,
-                        elementProperties = propertyData.byElement,
-                        elementExtendedProperties = extendedPropertyData.byElement,
-                        compounds = compoundReferenceData.compounds,
-                        favorites = favoritesResult.getOrDefault(emptySet()),
-                        notes = notesResult.getOrDefault(emptyList()),
-                        preferGrid = preferences[PREF_PREFER_GRID]?.toBooleanStrictOrNull(),
-                        themeMode = ThemeMode.fromStorage(preferences[PREF_THEME_MODE]),
-                        rejectedIsotopes = isotopeData.rejectedRecords,
-                        isotopeLoadFailed = isotopeResult.isFailure,
-                        propertyLoadFailed = propertiesResult.isFailure,
-                        extendedPropertyLoadFailed = extendedPropertiesResult.isFailure,
-                        compoundLoadFailed = compoundReferencesResult.isFailure,
-                        rejectedCompounds = compoundReferenceData.rejectedRecords,
-                        userDataLoadFailed = preferencesResult.isFailure ||
-                            favoritesResult.isFailure ||
-                            notesResult.isFailure,
+    /**
+     * Starts the large isotope/reference snapshot only after the first visible frame has been
+     * composed. The base 118-element table can then render without competing with thousands of
+     * supplementary records for CPU time.
+     */
+    fun ensureSupplementaryData() {
+        if (!dataLoaded || supplementaryDataLoaded) return
+        val job = supplementaryLoadJob ?: return
+        if (job.isCompleted) return
+        if (!job.isActive) job.start()
+    }
+
+    private suspend fun loadPreferencesSnapshot(): PreferencesSnapshot =
+        withContext(Dispatchers.IO) {
+            val preferencesResult = runCatching { userDataStore.allPreferences() }
+            val preferences = preferencesResult.getOrDefault(emptyMap())
+            PreferencesSnapshot(
+                preferencesAvailable = preferencesResult.isSuccess,
+                preferGrid = preferences[PREF_PREFER_GRID]?.toBooleanStrictOrNull(),
+                themeMode = ThemeMode.fromStorage(preferences[PREF_THEME_MODE]),
+                tableForm = PeriodicTableForm.fromStorage(preferences[PREF_TABLE_FORM]),
+                cellMetric = ElementCellMetric.fromStorage(preferences[PREF_CELL_METRIC]),
+                sortField = preferences[PREF_SORT_FIELD]
+                    ?.let { value ->
+                        ElementSortField.entries.firstOrNull { it.name == value }
+                    },
+                sortAscending = preferences[PREF_SORT_ASCENDING]?.toBooleanStrictOrNull(),
+                lanthanidesExpanded =
+                    preferences[PREF_LANTHANIDES_EXPANDED]?.toBooleanStrictOrNull()
+                        ?: preferences[PREF_SHOW_FBLOCK]?.toBooleanStrictOrNull(),
+                actinidesExpanded =
+                    preferences[PREF_ACTINIDES_EXPANDED]?.toBooleanStrictOrNull()
+                        ?: preferences[PREF_SHOW_FBLOCK]?.toBooleanStrictOrNull(),
+                tableZoom = preferences[PREF_TABLE_ZOOM]
+                    ?.toFloatOrNull()
+                    ?.takeIf(Float::isFinite)
+                    ?.coerceIn(
+                        PeriodicTablePreferences.MIN_ZOOM,
+                        PeriodicTablePreferences.MAX_ZOOM,
                     )
+                    ?: PeriodicTablePreferences.DEFAULT_ZOOM,
+            )
+        }
+
+    private suspend fun loadUserData(preferences: PreferencesSnapshot): UserDataSnapshot =
+        withContext(Dispatchers.IO) {
+            val favoritesResult = runCatching { userDataStore.favoriteNumbers() }
+            val notesResult = runCatching { userDataStore.notes() }
+            UserDataSnapshot(
+                favorites = favoritesResult.getOrDefault(emptySet()),
+                notes = notesResult.getOrDefault(emptyList()),
+                preferencesAvailable = preferences.preferencesAvailable,
+                preferGrid = preferences.preferGrid,
+                themeMode = preferences.themeMode,
+                tableForm = preferences.tableForm,
+                cellMetric = preferences.cellMetric,
+                sortField = preferences.sortField,
+                sortAscending = preferences.sortAscending,
+                lanthanidesExpanded = preferences.lanthanidesExpanded,
+                actinidesExpanded = preferences.actinidesExpanded,
+                tableZoom = preferences.tableZoom,
+                loadFailed = !preferences.preferencesAvailable ||
+                    favoritesResult.isFailure ||
+                    notesResult.isFailure,
+            )
+        }
+
+    private suspend fun loadScientificData(): ScientificData =
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                val isotopeDeferred = async { runCatching { repository.isotopeData } }
+                val propertiesDeferred = async { runCatching { repository.elementProperties } }
+                val extendedPropertiesDeferred = async {
+                    runCatching { repository.elementExtendedProperties }
+                }
+                val compoundReferencesDeferred = async {
+                    runCatching { repository.compoundReferences }
+                }
+                val chemistryReferencesDeferred = async {
+                    runCatching { repository.chemistryReferences }
+                }
+                val molecularDipolesDeferred = async {
+                    runCatching { repository.molecularDipoles }
+                }
+
+                val isotopeResult = isotopeDeferred.await()
+                val propertiesResult = propertiesDeferred.await()
+                val extendedPropertiesResult = extendedPropertiesDeferred.await()
+                val compoundReferencesResult = compoundReferencesDeferred.await()
+                val chemistryReferencesResult = chemistryReferencesDeferred.await()
+                val molecularDipolesResult = molecularDipolesDeferred.await()
+                val isotopeData = isotopeResult.getOrElse { IsotopeParseResult(emptyMap(), 0) }
+                val propertyData = propertiesResult.getOrElse { ElementPropertyData() }
+                val extendedPropertyData = extendedPropertiesResult.getOrElse {
+                    ElementExtendedPropertyData()
+                }
+                val compoundReferenceData = compoundReferencesResult.getOrElse {
+                    io.github.periodictable.maintain.data.CompoundReferenceData()
+                }
+                val chemistryReferenceData = chemistryReferencesResult.getOrElse {
+                    ChemistryReferenceData()
+                }
+                ScientificData(
+                    isotopes = isotopeData.byElement,
+                    elementProperties = propertyData.byElement,
+                    elementPropertySources = propertyData.sources,
+                    elementExtendedProperties = extendedPropertyData.byElement,
+                    compounds = compoundReferenceData.compounds,
+                    chemistryReferences = chemistryReferenceData,
+                    molecularDipoles = molecularDipolesResult.getOrElse { MolecularDipoleData() },
+                    rejectedIsotopes = isotopeData.rejectedRecords,
+                    isotopeLoadFailed = isotopeResult.isFailure,
+                    propertyLoadFailed = propertiesResult.isFailure,
+                    extendedPropertyLoadFailed = extendedPropertiesResult.isFailure,
+                    compoundLoadFailed = compoundReferencesResult.isFailure,
+                    rejectedCompounds = compoundReferenceData.rejectedRecords,
+                    chemistryReferenceLoadFailed = chemistryReferencesResult.isFailure,
+                    rejectedChemistryReferences = chemistryReferenceData.rejectedRecords,
+                    molecularDipoleLoadFailed = molecularDipolesResult.isFailure,
+                    rejectedMolecularDipoles = molecularDipolesResult
+                        .getOrElse { MolecularDipoleData() }
+                        .rejectedRecords,
+                )
+            }
+        }
+
+    private fun loadData() {
+        val generation = ++loadGeneration
+        viewModelScope.launch {
+            val baseDeferred = async(Dispatchers.IO) {
+                runCatching {
+                    repository.elements.also { elements ->
+                        val issues = ElementJsonParser.validate(elements)
+                        check(issues.isEmpty()) { issues.joinToString("；") }
+                    }
                 }
             }
-            result.onSuccess { data ->
-                dataLoaded = true
-                persistedThemeMode = data.themeMode
-                persistedPreferGrid = data.preferGrid ?: _state.value.preferGrid
-                _state.update { current ->
-                    val selectedNumber = selectedElementNumber
-                    current.copy(
-                        elements = data.elements,
-                        isotopes = data.isotopes,
-                        elementProperties = data.elementProperties,
-                        elementExtendedProperties = data.elementExtendedProperties,
-                        compounds = data.compounds,
-                        favorites = data.favorites,
-                        savedNotes = data.notes,
-                        selectedElement = selectedNumber.takeIf { it in 1..118 }?.let { number ->
-                            data.elements.firstOrNull { it.atomicNumber == number }
-                        },
-                        compare = compareNumbers.mapNotNull { number ->
-                            data.elements.firstOrNull { it.atomicNumber == number }
-                        },
-                        compareNumbers = compareNumbers.filter { number ->
-                            data.elements.any { it.atomicNumber == number }
-                        },
-                        noteDraft = if (current.selectedElementNumber in 1..118) {
-                            if (current.noteDraftDirty) current.noteDraft else ""
-                        } else {
-                            ""
-                        },
-                        noteDraftHadContent = if (current.selectedElementNumber in 1..118) {
-                            current.noteDraftHadContent
-                        } else {
-                            false
-                        },
-                        themeMode = data.themeMode,
-                        preferGrid = data.preferGrid ?: current.preferGrid,
-                        saveListError = if (data.userDataLoadFailed) {
-                            "本机收藏或笔记暂时不可读，元素主表仍可正常使用。"
-                        } else {
-                            null
-                        },
-                        dataWarning = buildList {
-                            if (data.isotopeLoadFailed) {
-                                add("同位素数据暂时不可用，元素主表仍可正常浏览。")
-                            } else if (data.rejectedIsotopes > 0) {
-                                add("同位素数据中有 ${data.rejectedIsotopes} 条记录不满足字段约定，已安全跳过。")
-                            }
-                            if (data.propertyLoadFailed) {
-                                add("补充性质数据暂时不可用，基础元素资料仍可正常浏览。")
-                            }
-                            if (data.extendedPropertyLoadFailed) {
-                                add("材料、核性质与环境丰度数据暂时不可用，其余元素资料仍可正常浏览。")
-                            }
-                            if (data.userDataLoadFailed) {
-                                add("本机收藏或笔记暂时不可读，元素主表仍可正常使用。")
-                            }
-                        }.takeIf { it.isNotEmpty() }?.joinToString(" "),
-                        compoundDataWarning = when {
-                            data.compoundLoadFailed -> "化学物质索引暂时不可用，元素与计算功能仍可正常使用。"
-                            data.rejectedCompounds > 0 ->
-                                "化学物质索引中有 ${data.rejectedCompounds} 条记录未通过校验，已跳过。"
-                            else -> null
-                        },
-                        userDataRecoveryAvailable = data.userDataLoadFailed,
-                        loading = false,
-                        error = null,
-                    )
-                }
-                val selectedNumber = _state.value.selectedElementNumber
-                if (selectedNumber in 1..118) {
-                    loadNote(selectedNumber)
-                }
-                applyPersistedDraftIfReady()
-                openPendingElementIfReady()
-                if (_state.value.screen == AppScreen.CALCULATOR &&
-                    _state.value.formula.isNotBlank() &&
-                    _state.value.molarMassResult == null
-                ) {
-                    calculateMolarMass()
-                }
-            }.onFailure { throwable ->
+            val preferences = loadPreferencesSnapshot()
+            val base = baseDeferred.await()
+            val elements = base.getOrElse { throwable ->
+                if (generation != loadGeneration) return@launch
                 _state.update {
                     it.copy(
                         loading = false,
                         error = throwable.message ?: "离线数据无法读取",
                     )
+                }
+                return@launch
+            }
+            if (generation != loadGeneration) return@launch
+
+            val preferencesAvailable = preferences.preferencesAvailable
+            if (preferencesAvailable && latestThemeRevision == 0L) {
+                persistedThemeMode = preferences.themeMode
+            }
+            if (preferencesAvailable && latestGridRevision == 0L) {
+                persistedPreferGrid = preferences.preferGrid ?: _state.value.preferGrid
+            }
+            if (preferencesAvailable && latestTableRevision == 0L) {
+                persistedTableForm = preferences.tableForm
+            }
+            if (preferencesAvailable && latestMetricRevision == 0L) {
+                persistedCellMetric = preferences.cellMetric
+            }
+            if (preferencesAvailable && latestSortFieldRevision == 0L) {
+                persistedSortField = preferences.sortField
+            }
+            if (preferencesAvailable && latestSortDirectionRevision == 0L) {
+                persistedSortAscending = preferences.sortAscending ?: _state.value.sortAscending
+            }
+            if (preferencesAvailable && latestLanthanideRevision == 0L) {
+                persistedLanthanidesExpanded =
+                    preferences.lanthanidesExpanded ?: _state.value.lanthanidesExpanded
+            }
+            if (preferencesAvailable && latestActinideRevision == 0L) {
+                persistedActinidesExpanded =
+                    preferences.actinidesExpanded ?: _state.value.actinidesExpanded
+            }
+            if (preferencesAvailable && latestZoomRevision == 0L) {
+                persistedTableZoom = preferences.tableZoom
+            }
+            val initialSelectedNumber = selectedElementNumber
+            _state.update { current ->
+                current.copy(
+                    elements = elements,
+                    selectedElement = initialSelectedNumber
+                        .takeIf { it in 1..118 }
+                        ?.let { number -> elements.firstOrNull { it.atomicNumber == number } },
+                    compare = compareNumbers.mapNotNull { number ->
+                        elements.firstOrNull { it.atomicNumber == number }
+                    },
+                    themeMode = if (preferencesAvailable && latestThemeRevision == 0L) {
+                        preferences.themeMode
+                    } else {
+                        current.themeMode
+                    },
+                    preferGrid = if (preferencesAvailable && latestGridRevision == 0L) {
+                        preferences.preferGrid ?: current.preferGrid
+                    } else {
+                        current.preferGrid
+                    },
+                    tableForm = if (preferencesAvailable && latestTableRevision == 0L) {
+                        preferences.tableForm
+                    } else {
+                        current.tableForm
+                    },
+                    cellMetric = if (preferencesAvailable && latestMetricRevision == 0L) {
+                        preferences.cellMetric
+                    } else {
+                        current.cellMetric
+                    },
+                    sortField = if (preferencesAvailable && latestSortFieldRevision == 0L) {
+                        preferences.sortField
+                    } else {
+                        current.sortField
+                    },
+                    sortAscending = if (
+                        preferencesAvailable &&
+                        latestSortDirectionRevision == 0L
+                    ) {
+                        preferences.sortAscending ?: current.sortAscending
+                    } else {
+                        current.sortAscending
+                    },
+                    lanthanidesExpanded = if (
+                        preferencesAvailable &&
+                        latestLanthanideRevision == 0L
+                    ) {
+                        preferences.lanthanidesExpanded ?: current.lanthanidesExpanded
+                    } else {
+                        current.lanthanidesExpanded
+                    },
+                    actinidesExpanded = if (
+                        preferencesAvailable &&
+                        latestActinideRevision == 0L
+                    ) {
+                        preferences.actinidesExpanded ?: current.actinidesExpanded
+                    } else {
+                        current.actinidesExpanded
+                    },
+                    tableZoom = if (preferencesAvailable && latestZoomRevision == 0L) {
+                        preferences.tableZoom
+                    } else {
+                        current.tableZoom
+                    },
+                    loading = false,
+                    error = null,
+                )
+            }
+            if (initialSelectedNumber in 1..118) loadNote(initialSelectedNumber)
+            dataLoaded = true
+            openPendingElementIfReady()
+
+            val userDataRevision = userDataMutationRevision
+            userDataLoadJob = viewModelScope.launch {
+                runCatching { loadUserData(preferences) }.onSuccess { data ->
+                    if (generation != loadGeneration) return@onSuccess
+                    val themeRevision = latestThemeRevision
+                    val gridRevision = latestGridRevision
+                    val tableRevision = latestTableRevision
+                    val metricRevision = latestMetricRevision
+                    val sortFieldRevision = latestSortFieldRevision
+                    val sortDirectionRevision = latestSortDirectionRevision
+                    val lanthanideRevision = latestLanthanideRevision
+                    val actinideRevision = latestActinideRevision
+                    val zoomRevision = latestZoomRevision
+                    val preferencesAvailable = data.preferencesAvailable
+                    if (preferencesAvailable && themeRevision == 0L) {
+                        persistedThemeMode = data.themeMode
+                    }
+                    if (preferencesAvailable && gridRevision == 0L) {
+                        persistedPreferGrid = data.preferGrid ?: _state.value.preferGrid
+                    }
+                    if (preferencesAvailable && tableRevision == 0L) {
+                        persistedTableForm = data.tableForm
+                    }
+                    if (preferencesAvailable && metricRevision == 0L) {
+                        persistedCellMetric = data.cellMetric
+                    }
+                    if (preferencesAvailable && sortFieldRevision == 0L) {
+                        persistedSortField = data.sortField
+                    }
+                    if (preferencesAvailable && sortDirectionRevision == 0L) {
+                        persistedSortAscending = data.sortAscending ?: _state.value.sortAscending
+                    }
+                    if (preferencesAvailable && lanthanideRevision == 0L) {
+                        persistedLanthanidesExpanded =
+                            data.lanthanidesExpanded ?: _state.value.lanthanidesExpanded
+                    }
+                    if (preferencesAvailable && actinideRevision == 0L) {
+                        persistedActinidesExpanded =
+                            data.actinidesExpanded ?: _state.value.actinidesExpanded
+                    }
+                    if (preferencesAvailable && zoomRevision == 0L) {
+                        persistedTableZoom = data.tableZoom
+                    }
+                    val userMutationsUnchanged = userDataRevision == userDataMutationRevision
+                    _state.update { current ->
+                        current.copy(
+                            favorites = if (userMutationsUnchanged) {
+                                data.favorites
+                            } else {
+                                current.favorites
+                            },
+                            savedNotes = if (userMutationsUnchanged) {
+                                data.notes
+                            } else {
+                                current.savedNotes
+                            },
+                            themeMode = if (preferencesAvailable && themeRevision == 0L) {
+                                data.themeMode
+                            } else {
+                                current.themeMode
+                            },
+                            preferGrid = if (preferencesAvailable && gridRevision == 0L) {
+                                data.preferGrid ?: current.preferGrid
+                            } else {
+                                current.preferGrid
+                            },
+                            tableForm = if (preferencesAvailable && tableRevision == 0L) {
+                                data.tableForm
+                            } else {
+                                current.tableForm
+                            },
+                            cellMetric = if (preferencesAvailable && metricRevision == 0L) {
+                                data.cellMetric
+                            } else {
+                                current.cellMetric
+                            },
+                            sortField = if (preferencesAvailable && sortFieldRevision == 0L) {
+                                data.sortField
+                            } else {
+                                current.sortField
+                            },
+                            sortAscending = if (
+                                preferencesAvailable &&
+                                sortDirectionRevision == 0L
+                            ) {
+                                data.sortAscending ?: current.sortAscending
+                            } else {
+                                current.sortAscending
+                            },
+                            lanthanidesExpanded = if (
+                                preferencesAvailable &&
+                                lanthanideRevision == 0L
+                            ) {
+                                data.lanthanidesExpanded ?: current.lanthanidesExpanded
+                            } else {
+                                current.lanthanidesExpanded
+                            },
+                            actinidesExpanded = if (
+                                preferencesAvailable &&
+                                actinideRevision == 0L
+                            ) {
+                                data.actinidesExpanded ?: current.actinidesExpanded
+                            } else {
+                                current.actinidesExpanded
+                            },
+                            tableZoom = if (preferencesAvailable && zoomRevision == 0L) {
+                                data.tableZoom
+                            } else {
+                                current.tableZoom
+                            },
+                            saveListError = if (data.loadFailed) {
+                                "本机收藏、笔记或偏好暂时不可读，元素主表仍可正常使用。"
+                            } else {
+                                null
+                            },
+                            dataWarning = if (data.loadFailed) {
+                                listOfNotNull(
+                                    current.dataWarning,
+                                    "本机收藏、笔记或偏好暂时不可读，元素主表仍可正常使用。",
+                                ).distinct().joinToString(" ")
+                            } else {
+                                current.dataWarning
+                            },
+                            userDataRecoveryAvailable = data.loadFailed,
+                        )
+                    }
+                    applyPersistedDraftIfReady()
+                    openPendingElementIfReady()
+                    if (!userMutationsUnchanged && !_state.value.userDataClearing) {
+                        refreshSaved()
+                    }
+                }.onFailure { throwable ->
+                    if (generation != loadGeneration) return@onFailure
+                    _state.update {
+                        it.copy(
+                            saveListError = "本机数据读取失败：${throwable.message ?: "本地数据库暂时不可读"}",
+                            dataWarning = listOfNotNull(
+                                it.dataWarning,
+                                "本机收藏、笔记或偏好暂时不可读，元素主表仍可正常使用。",
+                            ).distinct().joinToString(" "),
+                            userDataRecoveryAvailable = true,
+                        )
+                    }
+                }
+            }
+
+            supplementaryLoadJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val dataResult = runCatching { loadScientificData() }
+                if (generation != loadGeneration) return@launch
+                dataResult.onSuccess { data ->
+                    val scientificWarning = buildList {
+                        if (data.isotopeLoadFailed) {
+                            add("同位素数据暂时不可用，元素主表仍可正常浏览。")
+                        } else if (data.rejectedIsotopes > 0) {
+                            add("同位素数据中有 ${data.rejectedIsotopes} 条记录不满足字段约定，已安全跳过。")
+                        }
+                        if (data.propertyLoadFailed) {
+                            add("补充性质数据暂时不可用，基础元素资料仍可正常浏览。")
+                        }
+                        if (data.extendedPropertyLoadFailed) {
+                            add("材料、核性质与环境丰度数据暂时不可用，其余元素资料仍可正常浏览。")
+                        }
+                        if (data.chemistryReferenceLoadFailed) {
+                            add("化学反应与术语数据暂时不可用，其他功能仍可正常使用。")
+                        } else if (data.rejectedChemistryReferences > 0) {
+                            add("化学参考数据中有 ${data.rejectedChemistryReferences} 条记录已安全跳过。")
+                        }
+                        if (data.molecularDipoleLoadFailed) {
+                            add("分子电偶极矩数据暂时不可用，其他参考表仍可正常使用。")
+                        } else if (data.rejectedMolecularDipoles > 0) {
+                            add("分子电偶极矩数据中有 ${data.rejectedMolecularDipoles} 条记录已安全跳过。")
+                        }
+                    }.joinToString(" ").ifBlank { null }
+                    _state.update { current ->
+                        current.copy(
+                            isotopes = data.isotopes,
+                            elementProperties = data.elementProperties,
+                            elementPropertySources = data.elementPropertySources,
+                            elementExtendedProperties = data.elementExtendedProperties,
+                            compounds = data.compounds,
+                            chemistryReferences = data.chemistryReferences,
+                            molecularDipoles = data.molecularDipoles,
+                            dataWarning = listOfNotNull(
+                                current.dataWarning,
+                                scientificWarning,
+                            ).distinct().joinToString(" ").ifBlank { null },
+                            compoundDataWarning = when {
+                                data.compoundLoadFailed ->
+                                    "化学物质索引暂时不可用，元素与计算功能仍可正常使用。"
+                                data.rejectedCompounds > 0 ->
+                                    "化学物质索引中有 ${data.rejectedCompounds} 条记录未通过校验，已跳过。"
+                                else -> null
+                            },
+                        )
+                    }
+                    applyPersistedDraftIfReady()
+                    openPendingElementIfReady()
+                    supplementaryDataLoaded = true
+                    if (_state.value.screen == AppScreen.CALCULATOR &&
+                        _state.value.formula.isNotBlank() &&
+                        _state.value.molarMassResult == null
+                    ) {
+                        calculateMolarMass()
+                    }
+                }.onFailure { throwable ->
+                    _state.update {
+                        it.copy(
+                            dataWarning = listOfNotNull(
+                                it.dataWarning,
+                                "补充化学数据暂时不可用，元素主表仍可正常浏览：" +
+                                    (throwable.message ?: "未知错误"),
+                            ).joinToString(" "),
+                        )
+                    }
                 }
             }
         }
@@ -442,6 +883,7 @@ class AppViewModel(
     }
 
     fun openTable() {
+        commitTableZoomIfNeeded()
         persistCurrentDraft()
         savedStateHandle[KEY_PENDING_ELEMENT] = 0
         _state.update {
@@ -462,6 +904,7 @@ class AppViewModel(
 
     fun openScreen(screen: AppScreen) {
         if (screen != AppScreen.DETAIL && screen != AppScreen.NOTES) {
+            commitTableZoomIfNeeded()
             if (screen == AppScreen.SAVED) {
                 openSaved()
                 return
@@ -661,8 +1104,23 @@ class AppViewModel(
                 noteLoadGeneration++
                 persistedThemeMode = ThemeMode.SYSTEM
                 persistedPreferGrid = true
+                persistedTableForm = PeriodicTableForm.IUPAC
+                persistedCellMetric = ElementCellMetric.NONE
+                persistedSortField = null
+                persistedSortAscending = true
+                persistedLanthanidesExpanded = true
+                persistedActinidesExpanded = true
+                persistedTableZoom = PeriodicTablePreferences.DEFAULT_ZOOM
                 latestThemeRevision++
                 latestGridRevision++
+                latestTableRevision++
+                latestMetricRevision++
+                latestSortFieldRevision++
+                latestSortDirectionRevision++
+                latestLanthanideRevision++
+                latestActinideRevision++
+                latestZoomRevision++
+                tableZoomPersistJob?.cancel()
                 savedStateHandle[KEY_NOTE_DRAFT] = ""
                 savedStateHandle[KEY_NOTE_DRAFT_DIRTY] = false
                 savedStateHandle[KEY_NOTE_DRAFT_HAD_CONTENT] = false
@@ -670,6 +1128,14 @@ class AppViewModel(
                 discardPersistedDraft()
                 savedStateHandle[KEY_THEME_MODE] = ThemeMode.SYSTEM.storageValue
                 savedStateHandle[KEY_PREFER_GRID] = true
+                savedStateHandle[KEY_TABLE_FORM] = PeriodicTableForm.IUPAC.storageValue
+                savedStateHandle[KEY_CELL_METRIC] = ElementCellMetric.NONE.storageValue
+                savedStateHandle[KEY_SORT_FIELD] = ""
+                savedStateHandle[KEY_SORT_ASCENDING] = true
+                savedStateHandle[KEY_SHOW_FBLOCK] = true
+                savedStateHandle[KEY_LANTHANIDES_EXPANDED] = true
+                savedStateHandle[KEY_ACTINIDES_EXPANDED] = true
+                savedStateHandle[KEY_TABLE_ZOOM] = PeriodicTablePreferences.DEFAULT_ZOOM
                 _state.update {
                     it.copy(
                         favorites = emptySet(),
@@ -686,6 +1152,14 @@ class AppViewModel(
                         userDataClearing = false,
                         themeMode = ThemeMode.SYSTEM,
                         preferGrid = true,
+                        tableForm = PeriodicTableForm.IUPAC,
+                        cellMetric = ElementCellMetric.NONE,
+                        sortField = null,
+                        sortAscending = true,
+                        lanthanidesExpanded = true,
+                        actinidesExpanded = true,
+                        tableZoom = PeriodicTablePreferences.DEFAULT_ZOOM,
+                        sortOptionsOpen = false,
                         notice = "本机收藏、笔记和外观偏好已重置。",
                     )
                 }
@@ -701,11 +1175,41 @@ class AppViewModel(
     }
 
     fun openCalculator() {
+        val origin = _state.value.screen.takeUnless { it == AppScreen.CALCULATOR }
+            ?: _state.value.calculatorOrigin
+        savedStateHandle[KEY_CALCULATOR_ORIGIN] = origin.name
+        _state.update { it.copy(calculatorOrigin = origin) }
         openScreen(AppScreen.CALCULATOR)
     }
 
     fun openChemistry() {
         openScreen(AppScreen.CHEMISTRY)
+    }
+
+    fun openIsotopes() {
+        openToolScreen(AppScreen.ISOTOPES)
+    }
+
+    fun openReferenceTables() {
+        openToolScreen(AppScreen.REFERENCE_TABLES)
+    }
+
+    fun openReactions() {
+        openToolScreen(AppScreen.REACTIONS)
+    }
+
+    fun backFromCalculator() {
+        val origin = _state.value.calculatorOrigin
+        savedStateHandle[KEY_CALCULATOR_ORIGIN] = AppScreen.TABLE.name
+        _state.update { it.copy(calculatorOrigin = AppScreen.TABLE) }
+        navigateTo(calculatorReturnTarget(origin, _state.value.selectedElement != null))
+    }
+
+    fun backFromTool() {
+        val origin = _state.value.toolOrigin
+        savedStateHandle[KEY_TOOL_ORIGIN] = AppScreen.TABLE.name
+        _state.update { it.copy(toolOrigin = AppScreen.TABLE) }
+        navigateTo(toolReturnTarget(origin, _state.value.selectedElement != null))
     }
 
     fun openCalculatorForFormula(formula: String) {
@@ -716,6 +1220,15 @@ class AppViewModel(
 
     fun openAbout() {
         openScreen(AppScreen.ABOUT)
+    }
+
+    private fun openToolScreen(screen: AppScreen) {
+        val origin = _state.value.screen.takeUnless {
+            it == AppScreen.ISOTOPES || it == AppScreen.REFERENCE_TABLES || it == AppScreen.REACTIONS
+        } ?: _state.value.toolOrigin
+        savedStateHandle[KEY_TOOL_ORIGIN] = origin.name
+        _state.update { it.copy(toolOrigin = origin) }
+        openScreen(screen)
     }
 
     fun checkForUpdates() {
@@ -731,7 +1244,7 @@ class AppViewModel(
             it.copy(
                 update = it.update.copy(
                     phase = UpdatePhase.CHECKING,
-                    message = "正在检查 GitHub Releases…",
+                    message = "正在检查 GitHub 发布页…",
                     pending = null,
                     downloadedBytes = 0,
                     totalBytes = 0,
@@ -936,7 +1449,7 @@ class AppViewModel(
                     releaseUrl = result.release.pageUrl,
                     downloadedBytes = 0,
                     totalBytes = result.asset.byteSize,
-                    message = "正在完整下载 APK，下载完成前不会安装。",
+                        message = "正在完整下载安装包，下载完成前不会安装。",
                     pending = null,
                 ),
             )
@@ -961,7 +1474,7 @@ class AppViewModel(
                                     phase = UpdatePhase.VERIFYING,
                                     downloadedBytes = result.asset.byteSize,
                                     totalBytes = result.asset.byteSize,
-                                    message = "下载完成，正在校验大小与 SHA-256…",
+                        message = "下载完成，正在校验文件大小与完整性摘要…",
                                 )
                             }
                         },
@@ -1551,6 +2064,227 @@ class AppViewModel(
         }
     }
 
+    fun setTableForm(form: PeriodicTableForm) {
+        if (_state.value.userDataClearing) return
+        val revision = ++latestTableRevision
+        val previous = persistedTableForm
+        savedStateHandle[KEY_TABLE_FORM] = form.storageValue
+        _state.value = _state.value.copy(
+            tableForm = form,
+            preferGrid = true,
+            notice = null,
+        )
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = userDataWrites.setPreference(PREF_TABLE_FORM, form.storageValue).await()
+            if (result.isSuccess) {
+                persistedTableForm = form
+            } else if (revision == latestTableRevision) {
+                savedStateHandle[KEY_TABLE_FORM] = previous.storageValue
+                _state.update {
+                    it.copy(
+                        tableForm = previous,
+                        notice = "周期表形式保存失败，已恢复最近一次设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setCellMetric(metric: ElementCellMetric) {
+        if (_state.value.userDataClearing) return
+        val revision = ++latestMetricRevision
+        val previous = persistedCellMetric
+        savedStateHandle[KEY_CELL_METRIC] = metric.storageValue
+        _state.value = _state.value.copy(cellMetric = metric, notice = null)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = userDataWrites.setPreference(PREF_CELL_METRIC, metric.storageValue).await()
+            if (result.isSuccess) {
+                persistedCellMetric = metric
+            } else if (revision == latestMetricRevision) {
+                savedStateHandle[KEY_CELL_METRIC] = previous.storageValue
+                _state.update {
+                    it.copy(
+                        cellMetric = previous,
+                        notice = "周期表显示属性保存失败，已恢复最近一次设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setSortField(field: ElementSortField?) {
+        if (_state.value.userDataClearing) return
+        val revision = ++latestSortFieldRevision
+        val previous = persistedSortField
+        savedStateHandle[KEY_SORT_FIELD] = field?.name.orEmpty()
+        _state.value = _state.value.copy(
+            sortField = field,
+            sortOptionsOpen = false,
+            notice = null,
+        )
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = userDataWrites.setPreference(PREF_SORT_FIELD, field?.name.orEmpty()).await()
+            if (result.isSuccess) {
+                persistedSortField = field
+            } else if (revision == latestSortFieldRevision) {
+                savedStateHandle[KEY_SORT_FIELD] = previous?.name.orEmpty()
+                _state.update {
+                    it.copy(
+                        sortField = previous,
+                        notice = "排序方式保存失败，已恢复最近一次设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setSortAscending(value: Boolean) {
+        if (_state.value.userDataClearing) return
+        val revision = ++latestSortDirectionRevision
+        val previous = persistedSortAscending
+        savedStateHandle[KEY_SORT_ASCENDING] = value
+        _state.value = _state.value.copy(sortAscending = value, notice = null)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = userDataWrites.setPreference(PREF_SORT_ASCENDING, value.toString()).await()
+            if (result.isSuccess) {
+                persistedSortAscending = value
+            } else if (revision == latestSortDirectionRevision) {
+                savedStateHandle[KEY_SORT_ASCENDING] = previous
+                _state.update {
+                    it.copy(
+                        sortAscending = previous,
+                        notice = "排序方向保存失败，已恢复最近一次设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleSortOptions(open: Boolean = !_state.value.sortOptionsOpen) {
+        _state.update { it.copy(sortOptionsOpen = open) }
+    }
+
+    fun setLanthanidesExpanded(value: Boolean) {
+        if (_state.value.userDataClearing) return
+        val revision = ++latestLanthanideRevision
+        val previous = persistedLanthanidesExpanded
+        savedStateHandle[KEY_LANTHANIDES_EXPANDED] = value
+        _state.value = _state.value.copy(lanthanidesExpanded = value, notice = null)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = userDataWrites
+                .setPreference(PREF_LANTHANIDES_EXPANDED, value.toString())
+                .await()
+            if (result.isSuccess) {
+                persistedLanthanidesExpanded = value
+            } else if (revision == latestLanthanideRevision) {
+                savedStateHandle[KEY_LANTHANIDES_EXPANDED] = previous
+                _state.update {
+                    it.copy(
+                        lanthanidesExpanded = previous,
+                        notice = "镧系展开状态保存失败，已恢复最近一次设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setActinidesExpanded(value: Boolean) {
+        if (_state.value.userDataClearing) return
+        val revision = ++latestActinideRevision
+        val previous = persistedActinidesExpanded
+        savedStateHandle[KEY_ACTINIDES_EXPANDED] = value
+        _state.value = _state.value.copy(actinidesExpanded = value, notice = null)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = userDataWrites
+                .setPreference(PREF_ACTINIDES_EXPANDED, value.toString())
+                .await()
+            if (result.isSuccess) {
+                persistedActinidesExpanded = value
+            } else if (revision == latestActinideRevision) {
+                savedStateHandle[KEY_ACTINIDES_EXPANDED] = previous
+                _state.update {
+                    it.copy(
+                        actinidesExpanded = previous,
+                        notice = "锕系展开状态保存失败，已恢复最近一次设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun previewTableZoom(value: Float) {
+        if (_state.value.userDataClearing) return
+        val zoom = value
+            .takeIf(Float::isFinite)
+            ?.coerceIn(PeriodicTablePreferences.MIN_ZOOM, PeriodicTablePreferences.MAX_ZOOM)
+            ?: PeriodicTablePreferences.DEFAULT_ZOOM
+        if (zoom == _state.value.tableZoom) return
+        latestZoomRevision++
+        savedStateHandle[KEY_TABLE_ZOOM] = zoom
+        _state.value = _state.value.copy(tableZoom = zoom, notice = null)
+    }
+
+    fun setTableZoom(value: Float) {
+        if (_state.value.userDataClearing) return
+        val zoom = value
+            .takeIf(Float::isFinite)
+            ?.coerceIn(PeriodicTablePreferences.MIN_ZOOM, PeriodicTablePreferences.MAX_ZOOM)
+            ?: PeriodicTablePreferences.DEFAULT_ZOOM
+        val revision = ++latestZoomRevision
+        val previous = persistedTableZoom
+        savedStateHandle[KEY_TABLE_ZOOM] = zoom
+        _state.value = _state.value.copy(tableZoom = zoom, notice = null)
+        tableZoomPersistJob?.cancel()
+        tableZoomPersistJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            delay(TABLE_ZOOM_WRITE_DEBOUNCE_MS)
+            if (revision != latestZoomRevision) return@launch
+            val result = userDataWrites
+                .setPreference(PREF_TABLE_ZOOM, zoom.toString())
+                .await()
+            if (result.isSuccess) {
+                if (revision == latestZoomRevision) persistedTableZoom = zoom
+            } else if (revision == latestZoomRevision) {
+                savedStateHandle[KEY_TABLE_ZOOM] = previous
+                _state.update {
+                    it.copy(
+                        tableZoom = previous,
+                        notice = "周期表缩放保存失败，已恢复最近一次设置。",
+                    )
+                }
+            }
+        }
+    }
+
+    fun setShowFBlockRows(value: Boolean) {
+        setLanthanidesExpanded(value)
+        setActinidesExpanded(value)
+    }
+
+    fun sortedElements(): List<Element> {
+        val current = _state.value
+        val field = current.sortField ?: return current.elements
+        return sortElements(
+            elements = current.elements,
+            properties = current.elementProperties,
+            extendedProperties = current.elementExtendedProperties,
+            field = field,
+            ascending = current.sortAscending,
+        )
+    }
+
+    /**
+     * Keeps the IUPAC lattice on atomic-number coordinates while the list view
+     * follows the user's chosen scientific property order.
+     */
+    fun tableElements(): List<Element> {
+        val current = _state.value
+        return if (current.tableForm == PeriodicTableForm.LIST && current.sortField != null) {
+            sortedElements()
+        } else {
+            current.elements
+        }
+    }
+
     fun consumeNotice() {
         _state.update { it.copy(notice = null) }
     }
@@ -1644,12 +2378,61 @@ class AppViewModel(
                 val preferGrid = backup.preferences[PREF_PREFER_GRID]
                     ?.toBooleanStrictOrNull()
                     ?: true
+                val tableForm = PeriodicTableForm.fromStorage(backup.preferences[PREF_TABLE_FORM])
+                val cellMetric = ElementCellMetric.fromStorage(backup.preferences[PREF_CELL_METRIC])
+                val sortField = backup.preferences[PREF_SORT_FIELD]
+                    ?.let { value -> ElementSortField.entries.firstOrNull { it.name == value } }
+                val sortAscending = backup.preferences[PREF_SORT_ASCENDING]
+                    ?.toBooleanStrictOrNull()
+                    ?: true
+                val lanthanidesExpanded =
+                    backup.preferences[PREF_LANTHANIDES_EXPANDED]
+                        ?.toBooleanStrictOrNull()
+                        ?: backup.preferences[PREF_SHOW_FBLOCK]
+                            ?.toBooleanStrictOrNull()
+                        ?: true
+                val actinidesExpanded =
+                    backup.preferences[PREF_ACTINIDES_EXPANDED]
+                        ?.toBooleanStrictOrNull()
+                        ?: backup.preferences[PREF_SHOW_FBLOCK]
+                            ?.toBooleanStrictOrNull()
+                        ?: true
+                val tableZoom = backup.preferences[PREF_TABLE_ZOOM]
+                    ?.toFloatOrNull()
+                    ?.takeIf(Float::isFinite)
+                    ?.coerceIn(
+                        PeriodicTablePreferences.MIN_ZOOM,
+                        PeriodicTablePreferences.MAX_ZOOM,
+                    )
+                    ?: PeriodicTablePreferences.DEFAULT_ZOOM
                 persistedThemeMode = themeMode
                 persistedPreferGrid = preferGrid
+                persistedTableForm = tableForm
+                persistedCellMetric = cellMetric
+                persistedSortField = sortField
+                persistedSortAscending = sortAscending
+                persistedLanthanidesExpanded = lanthanidesExpanded
+                persistedActinidesExpanded = actinidesExpanded
+                persistedTableZoom = tableZoom
                 latestThemeRevision++
                 latestGridRevision++
+                latestTableRevision++
+                latestMetricRevision++
+                latestSortFieldRevision++
+                latestSortDirectionRevision++
+                latestLanthanideRevision++
+                latestActinideRevision++
+                latestZoomRevision++
+                tableZoomPersistJob?.cancel()
                 savedStateHandle[KEY_THEME_MODE] = themeMode.storageValue
                 savedStateHandle[KEY_PREFER_GRID] = preferGrid
+                savedStateHandle[KEY_TABLE_FORM] = tableForm.storageValue
+                savedStateHandle[KEY_CELL_METRIC] = cellMetric.storageValue
+                savedStateHandle[KEY_SORT_FIELD] = sortField?.name.orEmpty()
+                savedStateHandle[KEY_SORT_ASCENDING] = sortAscending
+                savedStateHandle[KEY_LANTHANIDES_EXPANDED] = lanthanidesExpanded
+                savedStateHandle[KEY_ACTINIDES_EXPANDED] = actinidesExpanded
+                savedStateHandle[KEY_TABLE_ZOOM] = tableZoom
 
                 val importedNotes = backup.notes
                     .sortedBy { it.elementNumber }
@@ -1685,6 +2468,14 @@ class AppViewModel(
                         userDataClearing = false,
                         themeMode = themeMode,
                         preferGrid = preferGrid,
+                        tableForm = tableForm,
+                        cellMetric = cellMetric,
+                        sortField = sortField,
+                        sortAscending = sortAscending,
+                        lanthanidesExpanded = lanthanidesExpanded,
+                        actinidesExpanded = actinidesExpanded,
+                        tableZoom = tableZoom,
+                        sortOptionsOpen = false,
                         notice = "用户数据已导入：${backup.favorites.size} 个收藏，" +
                             "${backup.notes.size} 条笔记。",
                     )
@@ -1721,6 +2512,12 @@ class AppViewModel(
                 false
             },
         )
+    }
+
+    private fun commitTableZoomIfNeeded() {
+        val zoom = _state.value.tableZoom
+        if (zoom == persistedTableZoom || tableZoomPersistJob?.isActive == true) return
+        setTableZoom(zoom)
     }
 
     private fun restoreSavedNote(elementNumber: Int) {
@@ -1973,6 +2770,8 @@ class AppViewModel(
         const val KEY_SELECTED_ELEMENT = "selected_element"
         const val KEY_DETAIL_ORIGIN = "detail_origin"
         const val KEY_COMPARE_ORIGIN = "compare_origin"
+        const val KEY_TOOL_ORIGIN = "tool_origin"
+        const val KEY_CALCULATOR_ORIGIN = "calculator_origin"
         const val KEY_COMPARE_NUMBERS = "compare_numbers"
         const val KEY_NOTE_DRAFT = "note_draft"
         const val KEY_NOTE_DRAFT_DIRTY = "note_draft_dirty"
@@ -1982,6 +2781,14 @@ class AppViewModel(
         const val KEY_FORMULA = "formula"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_PREFER_GRID = "prefer_grid"
+        const val KEY_TABLE_FORM = "table_form"
+        const val KEY_CELL_METRIC = "cell_metric"
+        const val KEY_SORT_FIELD = "sort_field"
+        const val KEY_SORT_ASCENDING = "sort_ascending"
+        const val KEY_SHOW_FBLOCK = "show_fblock"
+        const val KEY_LANTHANIDES_EXPANDED = "lanthanides_expanded"
+        const val KEY_ACTINIDES_EXPANDED = "actinides_expanded"
+        const val KEY_TABLE_ZOOM = "table_zoom"
         const val KEY_UPDATE_PENDING_PATH = "update_pending_path"
         const val KEY_UPDATE_PENDING_VERSION_CODE = "update_pending_version_code"
         const val KEY_UPDATE_PENDING_VERSION_NAME = "update_pending_version_name"
@@ -2012,7 +2819,16 @@ class AppViewModel(
         )
         const val PREF_THEME_MODE = "theme_mode"
         const val PREF_PREFER_GRID = "prefer_grid"
+        const val PREF_TABLE_FORM = "table_form"
+        const val PREF_CELL_METRIC = "cell_metric"
+        const val PREF_SORT_FIELD = "sort_field"
+        const val PREF_SORT_ASCENDING = "sort_ascending"
+        const val PREF_SHOW_FBLOCK = "show_fblock"
+        const val PREF_LANTHANIDES_EXPANDED = "lanthanides_expanded"
+        const val PREF_ACTINIDES_EXPANDED = "actinides_expanded"
+        const val PREF_TABLE_ZOOM = "table_zoom"
         const val NOTE_DRAFT_WRITE_DEBOUNCE_MS = 600L
+        const val TABLE_ZOOM_WRITE_DEBOUNCE_MS = 350L
     }
 }
 
@@ -2048,22 +2864,55 @@ class AppViewModelFactory(
     }
 }
 
-private data class ViewModelData(
-    val elements: List<Element>,
-    val isotopes: Map<Int, List<io.github.periodictable.maintain.data.Isotope>>,
-    val elementProperties: Map<Int, ElementProperties>,
-    val elementExtendedProperties: Map<Int, ElementExtendedProperties>,
-    val compounds: List<CompoundReference>,
-    val favorites: Set<Int>,
-    val notes: List<SavedNote>,
+private data class PreferencesSnapshot(
+    val preferencesAvailable: Boolean,
     val preferGrid: Boolean?,
     val themeMode: ThemeMode,
+    val tableForm: PeriodicTableForm,
+    val cellMetric: ElementCellMetric,
+    val sortField: ElementSortField?,
+    val sortAscending: Boolean?,
+    val lanthanidesExpanded: Boolean?,
+    val actinidesExpanded: Boolean?,
+    val tableZoom: Float,
+)
+
+private data class UserDataSnapshot(
+    val favorites: Set<Int>,
+    val notes: List<SavedNote>,
+    val preferencesAvailable: Boolean,
+    val preferGrid: Boolean?,
+    val themeMode: ThemeMode,
+    val tableForm: PeriodicTableForm,
+    val cellMetric: ElementCellMetric,
+    val sortField: ElementSortField?,
+    val sortAscending: Boolean?,
+    val lanthanidesExpanded: Boolean?,
+    val actinidesExpanded: Boolean?,
+    val tableZoom: Float,
+    val loadFailed: Boolean,
+)
+
+private data class ScientificData(
+    val isotopes: Map<Int, List<io.github.periodictable.maintain.data.Isotope>>,
+    val elementProperties: Map<Int, ElementProperties>,
+    val elementPropertySources: Map<
+        String,
+        io.github.periodictable.maintain.data.ElementPropertySource,
+        >,
+    val elementExtendedProperties: Map<Int, ElementExtendedProperties>,
+    val compounds: List<CompoundReference>,
+    val chemistryReferences: ChemistryReferenceData,
+    val molecularDipoles: MolecularDipoleData,
     val rejectedIsotopes: Int,
     val isotopeLoadFailed: Boolean,
     val propertyLoadFailed: Boolean,
     val extendedPropertyLoadFailed: Boolean,
     val compoundLoadFailed: Boolean,
     val rejectedCompounds: Int,
-    val userDataLoadFailed: Boolean,
+    val chemistryReferenceLoadFailed: Boolean,
+    val rejectedChemistryReferences: Int,
+    val molecularDipoleLoadFailed: Boolean,
+    val rejectedMolecularDipoles: Int,
 )
 

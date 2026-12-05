@@ -173,3 +173,32 @@ python -B PeriodicTableMaintain/scripts/clean_isotopes.py
 ### 校验
 
 `CompoundReferenceTest` 会检查根记录数量、有机/无机分布、ID 唯一性、非法记录拒绝、化学式可被摩尔质量解析，以及 `H2O`、`H₂O`、`乙醇`、`ethanol`、`C2H5OH` 等检索路径。发布门禁不把该索引当作已获得第三方数据再分发许可的证明。
+
+## 化学参考库与分子偶极矩
+
+交付文件：
+
+- `app/src/main/assets/chemistry_reference.json`
+- `app/src/main/assets/molecular_dipoles.json`
+
+`chemistry_reference.json` 是工程维护的离线教学参考快照，提供术语词典、112 条按 14 类组织的教学反应样本、溶解性矩阵、指示剂、定性检验、烷烃、多环芳烃、标准还原半反应序、标准电极电位、常数和元素级中子截面等结构化字段。反应库不是“所有有机与无机反应”的穷举；界面另提供通用化学方程式配平器，用于检查用户自行输入方程的元素与电荷守恒，不推断产物、条件、机理或产率。中子截面来源只报告元素级标量，未限定能量、靶核素与反应道，因此不能解释为热中子吸收或散射截面。
+
+`molecular_dipoles.json` 的分子偶极矩来自 NIST Computational Chemistry Comparison and Benchmark Database：
+
+| 项目 | 内容 |
+| --- | --- |
+| 来源 | NIST CCCBDB, Standard Reference Database 101 |
+| 版本 | Release 22（2022-05） |
+| 查询页 | <https://cccbdb.nist.gov/diplistx.asp> |
+| 单位说明 | <https://cccbdb.nist.gov/dipunitsx.asp> |
+| 数据单位 | Debye（D） |
+| SI 换算 | `1 D = 3.335641×10⁻³⁰ C·m` |
+| 离线范围 | 40 种常见分子的紧凑教学摘录，不复制完整数据库 |
+
+使用边界：
+
+1. 偶极矩是分子性质，不是元素性质；同分异构体可以有不同偶极矩，因此记录使用稳定 `id` 区分物种。
+2. 本应用只展示已核对过的实验值或来源明确标注的计算值；对称分子的零值可同时由分子对称性解释。
+3. 数值随振动、电子态、温度和同位素取代而略有差异，不能用于精密计量或工程仿真。
+4. NIST 名称与标识属于其权利人；应用不暗示 NIST 对本项目、维护版或改动的认可。正式公开发布前仍需复核 CCCBDB 页面当前的使用和再分发条款。
+5. `MolecularDipoleDataTest` 校验 JSON 可解析、ID 唯一、数值有限且非负，并固定核验核心实验值；新增记录必须逐条追溯到 CCCBDB，不能以记忆或估算值填充。

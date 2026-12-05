@@ -37,6 +37,7 @@
 - Mendeleev open element database：代码仓库为 MIT，但字段元数据引用 CRC Handbook、Slater 1964、Cordero 2008 等上游材料；MIT 声明不自动清除这些数据本身的权利，公开发布前仍需逐字段核验。
 - ASE elemental reference states：仓库按 LGPL-2.1-or-later 提供，但代码许可证不当然覆盖其参考表和上游教材数据的再分发权。
 - NIST Atomic Spectra Database v5.12 / SRD 78：工程保留查询来源、观测谱线与 DOI；离线再分发许可尚未确认，是正式发布阻断项。
+- NIST Computational Chemistry Comparison and Benchmark Database（CCCBDB）SRD 101 Release 22（2022-05）：用于 `molecular_dipoles.json` 中 40 种常见分子的偶极矩教学摘录，单位为 Debye，换算为 `1 D = 3.335641×10⁻³⁰ C·m`。查询来源为 <https://cccbdb.nist.gov/diplistx.asp>，单位说明为 <https://cccbdb.nist.gov/dipunitsx.asp>。本应用不复制完整数据库，也不表示 NIST 认可本项目；正式公开发布前需复核 CCCBDB 当前使用与再分发条款。
 - 元素名称、符号和分类来自原 APK 的静态解析；这些字段的独立再分发边界仍需权利人确认。
 - 化学物质与化学式索引：`compound_references.json` 是工程维护的 72 种教育性离线索引，包含 O₂、O₃、N₂ 等单质；中文简介、用途和安全提示为独立撰写的简短内容，未复制 PubChem、百科或厂商目录的正文、图片或实验数据。2026-12-01 使用 PubChem PUG REST 对英文名/分子式身份做过检索性交叉核对，但 PubChem 记录可能混合政府数据与贡献者数据，正式发布前仍需逐条复核记录级条款；文件内 `license` 明确标为 `TBD`，本索引不宣称已获得 PubChem 数据集的再分发许可。
 

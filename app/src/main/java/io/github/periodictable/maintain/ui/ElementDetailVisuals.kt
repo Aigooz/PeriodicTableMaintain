@@ -4,8 +4,10 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,10 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -44,14 +48,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.periodictable.maintain.data.Element
 import io.github.periodictable.maintain.data.ElementImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 @Composable
 internal fun ElementSampleImage(
@@ -129,23 +134,14 @@ internal fun ElectronShellDiagram(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val electronColors = remember {
-        listOf(
-            Color(0xFFFF6B6B),
-            Color(0xFFFFB84D),
-            Color(0xFFFFE66D),
-            Color(0xFF80ED99),
-            Color(0xFF57CC99),
-            Color(0xFF4CC9F0),
-            Color(0xFFB69CFF),
-        )
-    }
     val density = LocalDensity.current
     val mediumText = MaterialTheme.typography.labelMedium
+    val shellLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val orbitSurface = MaterialTheme.colorScheme.surface
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(1.65f)
+            .aspectRatio(if (shells.size >= 5) 1.2f else 1.5f)
             .semantics {
                 contentDescription =
                     buildString {
@@ -158,55 +154,114 @@ internal fun ElectronShellDiagram(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val center = Offset(size.width * 0.5f, size.height * 0.52f)
-            val maxRadius = (size.minDimension * 0.43f).coerceAtLeast(1f)
+            val center = Offset(size.width * 0.5f, size.height * 0.51f)
+            val maxRadius = minOf(size.width * 0.43f, size.height * 0.42f)
+                .coerceAtLeast(1f)
             val ringCount = shells.size.coerceAtLeast(1)
-            val innerRadius = 30.dp.toPx().coerceAtMost(maxRadius * 0.55f)
-            val step = if (ringCount == 1) {
-                0f
-            } else {
-                (maxRadius - innerRadius) / (ringCount - 1)
-            }
-            for ((index, count) in shells.withIndex()) {
-                val radius = if (ringCount == 1) {
-                    maxRadius * 0.88f
-                } else {
-                    innerRadius + step * index
-                }
-                val ringColor = electronColors[index % electronColors.size]
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.45f),
-                    radius = radius,
-                    center = center,
-                    style = Stroke(width = size.minDimension * 0.007f),
-                )
-                val dots = count.coerceAtMost(32)
-                val dotRadius = (size.minDimension * 0.0085f)
-                    .coerceIn(density.run { 2.dp.toPx() }, density.run { 4.dp.toPx() })
-                repeat(dots) { electronIndex ->
-                    val angle = -Math.PI / 2 +
-                        (Math.PI * 2 * electronIndex / dots) +
-                        index * 0.17
-                    drawCircle(
-                        color = ringColor,
-                        radius = dotRadius,
-                        center = center + Offset(
-                            x = cos(angle).toFloat() * radius,
-                            y = sin(angle).toFloat() * radius * 0.76f,
-                        ),
-                    )
-                }
-            }
+            val innerRadius = minOf(42.dp.toPx(), maxRadius * 0.34f)
+            val nucleusRadius = minOf(18.dp.toPx(), innerRadius * 0.42f)
+            val nucleusGlowRadius = nucleusRadius * 1.75f
+
+            // The nucleus is deliberately painted first. Orbits and electrons then remain
+            // visible even for hydrogen, where the K shell is closest to the centre.
             drawCircle(
-                color = accent.copy(alpha = 0.18f),
-                radius = 27.dp.toPx(),
+                color = accent.copy(alpha = 0.10f),
+                radius = nucleusGlowRadius,
+                center = center,
+            )
+            drawCircle(
+                color = accent.copy(alpha = 0.16f),
+                radius = nucleusGlowRadius * 0.78f,
                 center = center,
             )
             drawCircle(
                 color = accent,
-                radius = 22.dp.toPx(),
+                radius = nucleusRadius,
                 center = center,
             )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.22f),
+                        Color.Transparent,
+                    ),
+                    center = center - Offset(nucleusRadius * 0.28f, nucleusRadius * 0.28f),
+                    radius = nucleusRadius,
+                ),
+                radius = nucleusRadius,
+                center = center,
+            )
+
+            for ((index, count) in shells.withIndex()) {
+                val radius = electronOrbitRadius(
+                    shellIndex = index,
+                    shellCount = ringCount,
+                    innerRadius = innerRadius,
+                    outerRadius = maxRadius,
+                )
+                val ringColor = electronShellColor(index)
+                val trackWidth = maxOf(1.dp.toPx(), size.minDimension * 0.005f)
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.09f),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = trackWidth * 4.2f),
+                )
+                drawCircle(
+                    color = ringColor.copy(alpha = 0.74f),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = trackWidth),
+                )
+                val dots = count.coerceAtLeast(0)
+                val dotRadius = (size.minDimension * 0.0085f)
+                    .coerceIn(density.run { 2.dp.toPx() }, density.run { 4.dp.toPx() })
+                repeat(dots) { electronIndex ->
+                    val angleDegrees =
+                        -90.0 +
+                            electronIndex * 360.0 / dots +
+                            index * 11.0
+                    val electronPoint = orbitPoint(
+                        center = center,
+                        radius = radius,
+                        angleRadians = Math.toRadians(angleDegrees),
+                    )
+                    drawCircle(
+                        color = ringColor.copy(alpha = 0.18f),
+                        radius = dotRadius * 2.4f,
+                        center = electronPoint,
+                    )
+                    drawCircle(
+                        color = ringColor,
+                        radius = dotRadius,
+                        center = electronPoint,
+                    )
+                    drawCircle(
+                        color = orbitSurface.copy(alpha = 0.9f),
+                        radius = dotRadius * 0.4f,
+                        center = electronPoint,
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 14.dp, top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = "原子核 · Z=$atomicNumber",
+                color = shellLabelColor,
+                style = MaterialTheme.typography.labelSmall,
+            )
+            if (neutronCount != null) {
+                Text(
+                    text = "中子约 $neutronCount",
+                    color = shellLabelColor.copy(alpha = 0.76f),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
         Text(
             atomicNumber.toString(),
@@ -217,6 +272,37 @@ internal fun ElectronShellDiagram(
     }
 }
 
+internal fun electronOrbitRadius(
+    shellIndex: Int,
+    shellCount: Int,
+    innerRadius: Float,
+    outerRadius: Float,
+): Float {
+    if (shellCount <= 1) return outerRadius * 0.82f
+    val safeIndex = shellIndex.coerceIn(0, shellCount - 1)
+    return innerRadius + (outerRadius - innerRadius) * safeIndex / (shellCount - 1)
+}
+
+internal fun electronShellColor(index: Int): Color = ELECTRON_SHELL_COLORS[
+    Math.floorMod(index, ELECTRON_SHELL_COLORS.size)
+]
+
+private val ELECTRON_SHELL_COLORS = listOf(
+    Color(0xFFFF6B6B),
+    Color(0xFFFFB84D),
+    Color(0xFFFFE66D),
+    Color(0xFF80ED99),
+    Color(0xFF57CC99),
+    Color(0xFF4CC9F0),
+    Color(0xFFB69CFF),
+)
+
+internal fun orbitPoint(center: Offset, radius: Float, angleRadians: Double): Offset =
+    Offset(
+        x = center.x + cos(angleRadians).toFloat() * radius,
+        y = center.y + sin(angleRadians).toFloat() * radius,
+    )
+
 @Composable
 internal fun PhaseVisual(
     standardState: String,
@@ -226,12 +312,14 @@ internal fun PhaseVisual(
     val phase = phaseKind(standardState)
     Box(
         modifier = modifier
-            .size(72.dp)
+            .size(84.dp)
             .background(
                 color = accent.copy(alpha = 0.12f),
                 shape = RoundedCornerShape(8.dp),
             )
-            .semantics { contentDescription = "${standardState}相态示意" },
+            .semantics {
+                contentDescription = "${translateChemistryText(standardState)}相态示意"
+            },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize().padding(12.dp)) {
@@ -264,9 +352,7 @@ internal fun PhaseVisual(
                         }
                     }
                 }
-                PhaseKind.UNKNOWN -> listOf(
-                    Offset(size.width * 0.5f, size.height * 0.5f),
-                )
+                PhaseKind.UNKNOWN -> emptyList()
             }
             if (phase == PhaseKind.SOLID) {
                 positions.forEachIndexed { index, point ->
@@ -298,14 +384,6 @@ internal fun PhaseVisual(
                 )
             }
         }
-        if (phase == PhaseKind.UNKNOWN) {
-            Text(
-                "?",
-                color = accent,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-        }
     }
 }
 
@@ -318,89 +396,162 @@ internal fun CrystalCellDiagram(
     modifier: Modifier = Modifier,
 ) {
     val kind = crystalKind(crystalSystem)
-    val motif = latticeMotif(structureType)
-    val nonSolidStandardState = standardState.equals("Gas", ignoreCase = true) ||
-        standardState.equals("Liquid", ignoreCase = true) ||
-        standardState.startsWith("Expected to be a Gas", ignoreCase = true) ||
-        standardState.startsWith("Expected to be a Liquid", ignoreCase = true)
+    val motif = preferredLatticeMotif(kind, structureType)
+    val drawable = kind != CrystalKind.UNKNOWN && motif != LatticeMotif.GENERIC
+    val nonSolidStandardState = phaseKind(standardState) == PhaseKind.GAS ||
+        phaseKind(standardState) == PhaseKind.LIQUID
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val label = when (kind) {
-        CrystalKind.CUBIC -> "立方"
-        CrystalKind.HEXAGONAL -> "六方"
-        CrystalKind.TETRAGONAL -> "四方"
-        CrystalKind.ORTHORHOMBIC -> "正交"
-        CrystalKind.TRIGONAL -> "三方"
-        CrystalKind.MONOCLINIC -> "单斜"
-        CrystalKind.TRICLINIC -> "三斜"
-        CrystalKind.UNKNOWN -> "待定"
-    }
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val structureLabel = latticeMotifLabel(motif)
+    val systemLabel = crystalSystemLabel(kind)
+    val referencePhase = structureType.contains("reference phase", ignoreCase = true) ||
+        structureType.contains("allotrope-dependent", ignoreCase = true) ||
+        nonSolidStandardState
+    val glow = 0.20f
     Box(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1.65f)
             .background(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.surfaceContainerLow,
+                        MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ),
+                ),
                 shape = RoundedCornerShape(8.dp),
             )
+            .border(1.dp, accent.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
             .semantics {
-                contentDescription = if (crystalSystem.isBlank() && structureType.isBlank()) {
-                    "晶体结构数据待补充"
-                } else {
-                    listOf(crystalSystem, structureType)
-                        .filter { it.isNotBlank() }
-                        .joinToString("，") + "晶胞结构示意"
+                contentDescription = when {
+                    !drawable -> "晶胞结构数据未指定"
+                    referencePhase ->
+                        "${systemLabel}${structureLabel}晶胞示意，参考相，不代表唯一标准状态结构"
+                    else -> "${systemLabel}${structureLabel}晶胞示意"
                 }
             },
     ) {
         Canvas(
             Modifier
                 .fillMaxSize()
-                .padding(start = 18.dp, top = 42.dp, end = 18.dp, bottom = 18.dp),
+                .padding(start = 18.dp, top = 58.dp, end = 18.dp, bottom = 44.dp),
         ) {
-            if (kind == CrystalKind.UNKNOWN) {
+            if (!drawable) {
                 return@Canvas
             }
-            if (kind == CrystalKind.HEXAGONAL) {
-                if (motif == LatticeMotif.GRAPHITE) {
-                    drawGraphiteCell(accent, onSurface)
-                } else {
-                    drawHexagonalCell(accent, onSurface, motif)
-                }
+            if (motif == LatticeMotif.HEXAGONAL_CLOSE_PACKED) {
+                drawHexagonalClosePackedCell(accent, onSurface, glow)
                 return@Canvas
             }
-            val top = Offset(size.width * 0.25f, size.height * 0.18f)
-            val bottom = Offset(size.width * 0.25f, size.height * 0.82f)
-            val depth = Offset(
-                size.width * when (kind) {
-                    CrystalKind.MONOCLINIC -> 0.52f
-                    CrystalKind.TRICLINIC -> 0.62f
-                    else -> 0.42f
-                },
-                -size.height * when (kind) {
-                    CrystalKind.TRICLINIC -> 0.12f
-                    CrystalKind.MONOCLINIC -> 0.06f
-                    else -> 0.2f
+            if (motif == LatticeMotif.HEXAGONAL_LATTICE) {
+                drawHexagonalLatticeCell(accent)
+                return@Canvas
+            }
+            if (motif == LatticeMotif.GRAPHITE) {
+                drawGraphiteCell(accent, onSurface, glow)
+                return@Canvas
+            }
+            if (motif == LatticeMotif.RHOMBOHEDRAL) {
+                drawRhombohedralCell(accent, onSurface, glow, drawAtoms = true)
+                return@Canvas
+            }
+            if (motif == LatticeMotif.GENERIC_TRIGONAL) {
+                drawRhombohedralCell(accent, onSurface, glow, drawAtoms = false)
+                return@Canvas
+            }
+            if (motif == LatticeMotif.GENERIC_TETRAGONAL) {
+                drawGenericCell(
+                    accent = accent,
+                    xRatio = 0.34f,
+                    yRatio = 0.60f,
+                    zRatio = 0.25f,
+                    skewRatio = 0.00f,
+                )
+                return@Canvas
+            }
+            if (motif == LatticeMotif.GENERIC_ORTHORHOMBIC) {
+                drawGenericCell(
+                    accent = accent,
+                    xRatio = 0.44f,
+                    yRatio = 0.56f,
+                    zRatio = 0.20f,
+                    skewRatio = 0.00f,
+                )
+                return@Canvas
+            }
+            if (motif == LatticeMotif.GENERIC_MONOCLINIC) {
+                drawGenericCell(
+                    accent = accent,
+                    xRatio = 0.40f,
+                    yRatio = 0.56f,
+                    zRatio = 0.25f,
+                    skewRatio = 0.18f,
+                )
+                return@Canvas
+            }
+            if (motif == LatticeMotif.GENERIC_TRICLINIC) {
+                drawGenericCell(
+                    accent = accent,
+                    xRatio = 0.39f,
+                    yRatio = 0.56f,
+                    zRatio = 0.25f,
+                    skewRatio = 0.24f,
+                )
+                return@Canvas
+            }
+            val origin = Offset(size.width * 0.12f, size.height * 0.78f)
+            val xAxis = Offset(size.width * 0.38f, 0f)
+            val yAxis = Offset(
+                0f,
+                when (motif) {
+                    LatticeMotif.BODY_CENTERED_TETRAGONAL -> -size.height * 0.62f
+                    else -> -size.height * 0.52f
                 },
             )
-            val width = size.width * when (kind) {
-                CrystalKind.HEXAGONAL, CrystalKind.TETRAGONAL -> 0.34f
-                CrystalKind.ORTHORHOMBIC -> 0.42f
-                else -> 0.36f
+            val zAxis = Offset(size.width * 0.26f, -size.height * 0.18f)
+            val heightScale = when (motif) {
+                LatticeMotif.BODY_CENTERED_TETRAGONAL -> 1.12f
+                else -> 1f
             }
-            val height = size.height * when (kind) {
-                CrystalKind.HEXAGONAL -> 0.44f
-                CrystalKind.TETRAGONAL -> 0.52f
-                else -> 0.62f
+            fun cubePoint(x: Float, y: Float, z: Float): Offset = Offset(
+                origin.x + xAxis.x * x + yAxis.x * y + zAxis.x * z,
+                origin.y + xAxis.y * x + yAxis.y * y + zAxis.y * z,
+            ).let { point ->
+                if (motif == LatticeMotif.BODY_CENTERED_TETRAGONAL) {
+                    Offset(
+                        point.x,
+                        origin.y + (point.y - origin.y) * heightScale,
+                    )
+                } else {
+                    point
+                }
             }
-            val a = Offset(top.x, top.y)
-            val b = Offset(a.x + width, a.y)
-            val c = Offset(a.x + depth.x, a.y + depth.y)
-            val d = Offset(b.x + depth.x, b.y + depth.y)
-            val e = Offset(bottom.x, bottom.y)
-            val f = Offset(e.x + width, e.y)
-            val g = Offset(e.x + depth.x, e.y + depth.y)
-            val h = Offset(f.x + depth.x, f.y + depth.y)
+
+            val a = cubePoint(0f, 1f, 0f)
+            val b = cubePoint(1f, 1f, 0f)
+            val c = cubePoint(0f, 1f, 1f)
+            val d = cubePoint(1f, 1f, 1f)
+            val e = cubePoint(0f, 0f, 0f)
+            val f = cubePoint(1f, 0f, 0f)
+            val g = cubePoint(0f, 0f, 1f)
+            val h = cubePoint(1f, 0f, 1f)
             val points = listOf(a, b, c, d, e, f, g, h)
+            val front = Path().apply {
+                moveTo(a.x, a.y)
+                lineTo(b.x, b.y)
+                lineTo(f.x, f.y)
+                lineTo(e.x, e.y)
+                close()
+            }
+            val top = Path().apply {
+                moveTo(a.x, a.y)
+                lineTo(b.x, b.y)
+                lineTo(d.x, d.y)
+                lineTo(c.x, c.y)
+                close()
+            }
+            drawPath(front, accent.copy(alpha = 0.045f))
+            drawPath(top, accent.copy(alpha = 0.085f))
             val edges = listOf(
                 a to b, a to c, a to e,
                 b to d, b to f,
@@ -412,66 +563,54 @@ internal fun CrystalCellDiagram(
             )
             edges.forEach { (start, end) ->
                 drawLine(
-                    color = accent.copy(alpha = 0.84f),
+                    color = accent.copy(alpha = 0.78f),
                     start = start,
                     end = end,
                     strokeWidth = 1.4.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
             }
-            points.forEach { point ->
-                drawLatticeAtom(point, accent, onSurface, 4.5.dp.toPx())
+            if (motif == LatticeMotif.CUBIC_LATTICE) {
+                return@Canvas
             }
-            when (motif) {
-                LatticeMotif.BODY_CENTERED -> {
-                    val center = averagePoints(points)
-                    drawLatticeAtom(center, accent, onSurface, 6.dp.toPx())
+
+            val sites = cubicLatticeSites(motif)
+            if (motif == LatticeMotif.DIAMOND) {
+                val projected = sites.map { site -> cubePoint(site.x, site.y, site.z) }
+                diamondTetrahedralBondIndices(sites).forEach { (startIndex, endIndex) ->
+                    drawLine(
+                        color = accent.copy(alpha = 0.34f),
+                        start = projected[startIndex],
+                        end = projected[endIndex],
+                        strokeWidth = 1.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
                 }
-                LatticeMotif.FACE_CENTERED -> {
-                    faceCenters(points).forEach { center ->
-                        drawLatticeAtom(center, accent, onSurface, 5.dp.toPx())
-                    }
-                }
-                LatticeMotif.DIAMOND -> {
-                    faceCenters(points).forEach { center ->
-                        drawLatticeAtom(center, accent, onSurface, 4.dp.toPx())
-                    }
-                    val center = averagePoints(points)
-                    val dx = (b.x - a.x) * 0.22f
-                    val dy = (e.y - a.y) * 0.18f
-                    listOf(
-                        center + Offset(-dx, -dy),
-                        center + Offset(dx, -dy),
-                        center + Offset(-dx, dy),
-                        center + Offset(dx, dy),
-                    ).forEach { point ->
-                        drawLatticeAtom(
-                            point,
-                            accent,
-                            onSurface,
-                            3.5.dp.toPx(),
-                            outlined = true,
-                        )
-                    }
-                }
-                LatticeMotif.GENERIC,
-                LatticeMotif.SIMPLE_CUBIC,
-                LatticeMotif.HEXAGONAL_CLOSE_PACKED,
-                LatticeMotif.GRAPHITE,
-                -> Unit
             }
-            if (kind == CrystalKind.HEXAGONAL) {
-                val mid = Offset(
-                    (a.x + b.x + c.x + d.x) / 4f,
-                    (a.y + b.y + c.y + d.y) / 4f,
-                )
-                drawLine(
-                    color = accent.copy(alpha = 0.45f),
-                    start = mid,
-                    end = Offset(mid.x, mid.y + height * 0.48f),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            }
+            sites
+                .mapIndexed { index, site ->
+                    val point = cubePoint(site.x, site.y, site.z)
+                    index to (site to point)
+                }
+                .sortedBy { (_, pair) -> pair.second.y }
+                .forEach { (_, pair) ->
+                    val (site, point) = pair
+                    val radius = when (site.role) {
+                        LatticeSiteRole.CORNER -> 3.6.dp.toPx()
+                        LatticeSiteRole.FACE -> 4.dp.toPx()
+                        LatticeSiteRole.INTERIOR -> 4.2.dp.toPx()
+                    }
+                    drawCellAtom(
+                        center = point,
+                        fill = accent,
+                        outline = onSurface,
+                        radius = radius,
+                        glow = glow * 0.72f,
+                        glowColor = accent,
+                        dashedOutline = motif == LatticeMotif.DIAMOND &&
+                            site.role == LatticeSiteRole.INTERIOR,
+                    )
+                }
         }
         Row(
             modifier = Modifier
@@ -479,54 +618,253 @@ internal fun CrystalCellDiagram(
                 .padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            CrystalAxisLabel("a")
-            CrystalAxisLabel("b")
-            CrystalAxisLabel("c")
+            when {
+                !drawable -> Unit
+                kind == CrystalKind.CUBIC -> {
+                    CrystalAxisLabel("a")
+                    CrystalAxisLabel("b")
+                    CrystalAxisLabel("c")
+                }
+                kind == CrystalKind.TETRAGONAL -> {
+                    CrystalAxisLabel("a")
+                    CrystalAxisLabel("a")
+                    CrystalAxisLabel("c")
+                }
+                kind == CrystalKind.HEXAGONAL -> {
+                    CrystalAxisLabel("a₁")
+                    CrystalAxisLabel("a₂")
+                    CrystalAxisLabel("c")
+                    CrystalAxisLabel("γ = 120°")
+                }
+                kind == CrystalKind.TRIGONAL -> {
+                    CrystalAxisLabel("a")
+                    CrystalAxisLabel("α = β = γ")
+                }
+                kind == CrystalKind.ORTHORHOMBIC -> {
+                    CrystalAxisLabel("a")
+                    CrystalAxisLabel("b")
+                    CrystalAxisLabel("c")
+                }
+                kind == CrystalKind.MONOCLINIC ||
+                    kind == CrystalKind.TRICLINIC -> {
+                    CrystalAxisLabel("a")
+                    CrystalAxisLabel("b")
+                    CrystalAxisLabel("c")
+                    CrystalAxisLabel("α/β/γ")
+                }
+            }
         }
-        Text(
-            text = when {
-                nonSolidStandardState -> "标准状态非固态"
-                kind == CrystalKind.UNKNOWN -> "暂无晶系数据"
-                else -> "晶体结构"
-            },
+        Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(12.dp),
-            color = accent,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-            text = if (kind == CrystalKind.UNKNOWN) "不绘制推测晶胞" else label,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(12.dp),
-            color = accent,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (kind != CrystalKind.UNKNOWN && structureType.isNotBlank()) {
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
             Text(
-                text = latticeMotifLabel(motif),
+                text = structureLabel,
+                color = if (drawable) accent else onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (drawable) {
+                Text(
+                    text = systemLabel,
+                    color = onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        if (referencePhase) {
+            Text(
+                text = when {
+                    nonSolidStandardState -> "低温参考相 · 非标准态"
+                    else -> "参考相 · 理想化示意"
+                },
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(12.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    .align(Alignment.TopEnd)
+                    .padding(top = 36.dp, end = 10.dp)
+                    .background(
+                        color = Color(0xFFE9A23B).copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(4.dp),
+                    )
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                color = onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
+        } else if (drawable) {
+            Text(
+                text = translateChemistryText(standardState),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 36.dp, end = 10.dp),
+                color = onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        if (drawable) {
+            LatticeLegend(motif, accent)
+            Text(
+                text = latticeCaption(motif),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp),
+                color = onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                            .copy(alpha = 0.72f),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "暂无可用晶系数据",
+                    color = onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }
 
-private fun DrawScope.drawHexagonalCell(
+@Composable
+private fun BoxScope.LatticeLegend(
+    motif: LatticeMotif,
+    accent: Color,
+) {
+    val labels = when (motif) {
+        LatticeMotif.SIMPLE_CUBIC,
+        LatticeMotif.BODY_CENTERED,
+        LatticeMotif.BODY_CENTERED_TETRAGONAL,
+        LatticeMotif.FACE_CENTERED,
+        LatticeMotif.RHOMBOHEDRAL,
+        -> listOf("晶胞格点" to accent)
+        LatticeMotif.DIAMOND -> listOf(
+            "晶胞原子" to accent,
+            "四面体键" to accent.copy(alpha = 0.48f),
+        )
+        LatticeMotif.HEXAGONAL_CLOSE_PACKED -> listOf(
+            "密堆积原子" to accent,
+        )
+        LatticeMotif.GRAPHITE -> listOf(
+            "上层" to accent,
+            "下层" to accent.copy(alpha = 0.42f),
+        )
+        LatticeMotif.GENERIC,
+        LatticeMotif.CUBIC_LATTICE,
+        LatticeMotif.GENERIC_TETRAGONAL,
+        LatticeMotif.GENERIC_ORTHORHOMBIC,
+        LatticeMotif.GENERIC_TRIGONAL,
+        LatticeMotif.GENERIC_MONOCLINIC,
+        LatticeMotif.GENERIC_TRICLINIC,
+        LatticeMotif.HEXAGONAL_LATTICE,
+        -> emptyList()
+    }
+    if (labels.isEmpty()) return
+    Row(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 12.dp, bottom = 30.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        labels.forEach { (label, color) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(color, androidx.compose.foundation.shape.CircleShape),
+                )
+                Text(
+                    text = label,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawHexagonalLatticeCell(accent: Color) {
+    val center = Offset(size.width * 0.5f, size.height * 0.43f)
+    val radiusX = size.width * 0.29f
+    val radiusY = size.height * 0.24f
+    val vertices = (0 until 6).map { index ->
+        val angle = Math.PI / 3.0 * index - Math.PI / 2.0
+        Offset(
+            center.x + cos(angle).toFloat() * radiusX,
+            center.y + sin(angle).toFloat() * radiusY,
+        )
+    }
+    val dash = PathEffect.dashPathEffect(
+        floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+    )
+    vertices.indices.forEach { index ->
+        drawLine(
+            color = accent.copy(alpha = 0.78f),
+            start = vertices[index],
+            end = vertices[(index + 1) % vertices.size],
+            strokeWidth = 1.35.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+    }
+    drawCircle(
+        color = accent.copy(alpha = 0.30f),
+        radius = radiusX * 0.46f,
+        center = center,
+        style = Stroke(
+            width = 1.dp.toPx(),
+            pathEffect = dash,
+        ),
+    )
+    val axisEndX = center + Offset(radiusX * 0.88f, 0f)
+    val axisEndA = center + Offset(
+        cos(Math.toRadians(-150.0)).toFloat() * radiusX * 0.88f,
+        sin(Math.toRadians(-150.0)).toFloat() * radiusY * 0.88f,
+    )
+    listOf(axisEndX, axisEndA).forEach { endpoint ->
+        drawLine(
+            color = accent.copy(alpha = 0.46f),
+            start = center,
+            end = endpoint,
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = dash,
+        )
+    }
+    val cAxisTop = center + Offset(0f, -size.height * 0.34f)
+    val cAxisBottom = center + Offset(0f, size.height * 0.34f)
+    drawLine(
+        color = Color(0xFFF0B44C).copy(alpha = 0.72f),
+        start = cAxisTop,
+        end = cAxisBottom,
+        strokeWidth = 1.1.dp.toPx(),
+        pathEffect = dash,
+    )
+    listOf(cAxisTop, cAxisBottom).forEach { endpoint ->
+        drawCircle(
+            color = Color(0xFFF0B44C).copy(alpha = 0.95f),
+            radius = 2.2.dp.toPx(),
+            center = endpoint,
+        )
+    }
+}
+
+private fun DrawScope.drawHexagonalClosePackedCell(
     accent: Color,
     onSurface: Color,
-    motif: LatticeMotif,
+    glow: Float,
 ) {
-    val center = Offset(size.width * 0.5f, size.height * 0.37f)
-    val radiusX = size.width * 0.22f
-    val radiusY = size.height * 0.09f
-    val verticalHeight = size.height * 0.34f
+    val center = Offset(size.width * 0.5f, size.height * 0.34f)
+    val radiusX = size.width * 0.3f
+    val radiusY = size.height * 0.105f
+    val verticalHeight = size.height * 0.44f
     val top = (0 until 6).map { index ->
         val angle = Math.PI / 3.0 * index - Math.PI / 2.0
         Offset(
@@ -544,87 +882,394 @@ private fun DrawScope.drawHexagonalCell(
     }
     edges.forEach { (start, end) ->
         drawLine(
-            color = accent.copy(alpha = 0.84f),
+            color = accent.copy(alpha = 0.8f),
             start = start,
             end = end,
+            strokeWidth = 1.3.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+    }
+    val topCenter = Offset(center.x, center.y)
+    val bottomCenter = Offset(center.x, center.y + verticalHeight)
+    (top + bottom + listOf(topCenter, bottomCenter)).forEach { point ->
+        drawCellAtom(point, accent, onSurface, 4.2.dp.toPx(), glow * 0.72f, accent)
+    }
+    val middleY = center.y + verticalHeight * 0.5f
+    listOf(
+        Offset(center.x - radiusX * 0.42f, middleY + radiusY * 0.08f),
+        Offset(center.x + radiusX * 0.42f, middleY + radiusY * 0.08f),
+        Offset(center.x, middleY - radiusY * 0.7f),
+    ).forEach { point ->
+        drawCellAtom(point, accent, onSurface, 4.2.dp.toPx(), glow * 0.72f, accent)
+    }
+}
+
+private fun DrawScope.drawGraphiteCell(accent: Color, onSurface: Color, glow: Float) {
+    val radiusX = size.width * 0.045f
+    val radiusY = size.height * 0.055f
+    val lower = honeycombLayerGeometry(
+        center = Offset(size.width * 0.47f, size.height * 0.72f),
+        radiusX = radiusX,
+        radiusY = radiusY,
+    )
+    val upper = honeycombLayerGeometry(
+        center = Offset(size.width * 0.47f, size.height * 0.28f) +
+            graphiteAbLayerOffset(radiusX, radiusY),
+        radiusX = radiusX,
+        radiusY = radiusY,
+    )
+    drawGraphiteLayer(
+        geometry = lower,
+        accent = accent.copy(alpha = 0.38f),
+        onSurface = onSurface,
+        glow = glow * 0.45f,
+        dashed = true,
+    )
+    drawGraphiteLayer(
+        geometry = upper,
+        accent = accent,
+        onSurface = onSurface,
+        glow = glow * 0.72f,
+        dashed = false,
+    )
+    val layerDash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()))
+    val guideX = size.width * 0.9f
+    listOf(-1f, 1f).forEach { direction ->
+        drawLine(
+            color = accent.copy(alpha = 0.22f),
+            start = Offset(guideX + direction * 4.dp.toPx(), size.height * 0.36f),
+            end = Offset(guideX + direction * 4.dp.toPx(), size.height * 0.64f),
+            strokeWidth = 0.8.dp.toPx(),
+            pathEffect = layerDash,
+        )
+    }
+}
+
+private fun DrawScope.drawGraphiteLayer(
+    geometry: HoneycombGeometry,
+    accent: Color,
+    onSurface: Color,
+    glow: Float,
+    dashed: Boolean,
+) {
+    val bondEffect = if (dashed) {
+        PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+    } else {
+        null
+    }
+    geometry.bonds.forEach { (start, end) ->
+        drawLine(
+            color = accent.copy(alpha = if (dashed) 0.52f else 0.72f),
+            start = start,
+            end = end,
+            strokeWidth = if (dashed) 0.9.dp.toPx() else 1.15.dp.toPx(),
+            cap = StrokeCap.Round,
+            pathEffect = bondEffect,
+        )
+    }
+    geometry.atomCenters.forEach { point ->
+        drawCellAtom(
+            center = point,
+            fill = accent,
+            outline = onSurface.copy(alpha = if (dashed) 0.48f else 0.9f),
+            radius = if (dashed) 2.25.dp.toPx() else 2.75.dp.toPx(),
+            glow = glow,
+            glowColor = accent,
+        )
+    }
+}
+
+private fun DrawScope.drawRhombohedralCell(
+    accent: Color,
+    onSurface: Color,
+    glow: Float,
+    drawAtoms: Boolean,
+) {
+    val origin = Offset(size.width * 0.50f, size.height * 0.82f)
+    val axisLength = size.height * 0.56f
+    val axisAngles = listOf(
+        Math.toRadians(-68.0),
+        Math.toRadians(-102.0),
+        Math.toRadians(-154.0),
+    )
+    fun vertex(index: Int): Offset {
+        val angle = axisAngles[index]
+        return Offset(
+            origin.x + cos(angle).toFloat() * axisLength,
+            origin.y + sin(angle).toFloat() * axisLength,
+        )
+    }
+    fun point(a: Float, b: Float, c: Float): Offset {
+        val axisA = vertex(0) - origin
+        val axisB = vertex(1) - origin
+        val axisC = vertex(2) - origin
+        return origin + axisA * a + axisB * b + axisC * c
+    }
+    val vertices = listOf(
+        point(0f, 0f, 0f),
+        point(1f, 0f, 0f),
+        point(0f, 1f, 0f),
+        point(0f, 0f, 1f),
+        point(1f, 1f, 0f),
+        point(1f, 0f, 1f),
+        point(0f, 1f, 1f),
+        point(1f, 1f, 1f),
+    )
+    val edges = listOf(
+        0 to 1, 0 to 2, 0 to 3,
+        1 to 4, 1 to 5,
+        2 to 4, 2 to 6,
+        3 to 5, 3 to 6,
+        4 to 7, 5 to 7, 6 to 7,
+    )
+    edges.forEach { (start, end) ->
+        drawLine(
+            color = accent.copy(alpha = 0.76f),
+            start = vertices[start],
+            end = vertices[end],
             strokeWidth = 1.4.dp.toPx(),
             cap = StrokeCap.Round,
         )
     }
-    (top + bottom).forEach { point ->
-        drawLatticeAtom(point, accent, onSurface, 4.5.dp.toPx())
-    }
-    if (motif == LatticeMotif.HEXAGONAL_CLOSE_PACKED) {
-        val middleY = center.y + verticalHeight * 0.5f
-        listOf(
-            Offset(center.x - radiusX * 0.55f, middleY),
-            Offset(center.x, middleY - radiusY * 0.18f),
-            Offset(center.x + radiusX * 0.55f, middleY),
-        ).forEach { point ->
-            drawLatticeAtom(point, accent, onSurface, 5.dp.toPx())
+    if (drawAtoms) {
+        val cornerFill = Color(0xFFA8B8C8)
+        vertices.forEach { vertex ->
+            drawCellAtom(vertex, cornerFill, onSurface, 4.2.dp.toPx(), glow, accent)
         }
     }
-}
-
-private fun DrawScope.drawGraphiteCell(accent: Color, onSurface: Color) {
-    val radiusX = size.width * 0.055f
-    val radiusY = size.height * 0.045f
-    val layerCenters = listOf(
-        Offset(size.width * 0.48f, size.height * 0.34f),
-        Offset(size.width * 0.52f, size.height * 0.67f),
-    )
-    layerCenters.forEachIndexed { layerIndex, center ->
-        val cellCenters = honeycombCenters(center, radiusX, radiusY)
-        cellCenters.forEach { cellCenter ->
-            val vertices = hexagonVertices(cellCenter, radiusX, radiusY)
-            vertices.indices.forEach { index ->
-                drawLine(
-                    color = accent.copy(alpha = 0.66f),
-                    start = vertices[index],
-                    end = vertices[(index + 1) % vertices.size],
-                    strokeWidth = 1.1.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-        hexagonVertices(center, radiusX, radiusY).forEach { vertex ->
-            drawLatticeAtom(vertex, accent, onSurface, 2.8.dp.toPx())
-        }
-        if (layerIndex == 1) {
-            listOf(-0.9f, 0f, 0.9f).forEach { xOffset ->
-                drawLine(
-                    color = accent.copy(alpha = 0.2f),
-                    start = center + Offset(radiusX * xOffset, -size.height * 0.2f),
-                    end = center + Offset(radiusX * xOffset, -radiusY * 1.75f),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            }
-        }
-    }
-}
-
-private fun honeycombCenters(center: Offset, radiusX: Float, radiusY: Float): List<Offset> {
-    val rowStep = radiusY * 1.7320508f
-    val columnStep = radiusX * 1.5f
-    return listOf(
-        center,
-        center + Offset(-columnStep, 0f),
-        center + Offset(columnStep, 0f),
-        center + Offset(-columnStep * 0.5f, -rowStep),
-        center + Offset(columnStep * 0.5f, -rowStep),
-        center + Offset(-columnStep * 0.5f, rowStep),
-        center + Offset(columnStep * 0.5f, rowStep),
+    val alphaArcCenter = origin
+    drawArc(
+        color = accent.copy(alpha = 0.55f),
+        startAngle = -154f,
+        sweepAngle = 52f,
+        useCenter = false,
+        topLeft = Offset(
+            alphaArcCenter.x - 24.dp.toPx(),
+            alphaArcCenter.y - 24.dp.toPx(),
+        ),
+        size = Size(48.dp.toPx(), 48.dp.toPx()),
+        style = Stroke(
+            width = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
+        ),
     )
 }
 
-private fun hexagonVertices(center: Offset, radiusX: Float, radiusY: Float): List<Offset> =
-    (0 until 6).map { index ->
-        val angle = Math.PI / 3.0 * index
-        Offset(
-            x = center.x + cos(angle).toFloat() * radiusX,
-            y = center.y + sin(angle).toFloat() * radiusY,
+private fun DrawScope.drawGenericCell(
+    accent: Color,
+    xRatio: Float,
+    yRatio: Float,
+    zRatio: Float,
+    skewRatio: Float,
+) {
+    val origin = Offset(size.width * 0.18f, size.height * 0.79f)
+    val xAxis = Offset(size.width * xRatio, 0f)
+    val yAxis = Offset(size.width * skewRatio, -size.height * yRatio)
+    val zAxis = Offset(size.width * zRatio, -size.height * 0.18f)
+    fun point(x: Float, y: Float, z: Float): Offset = Offset(
+        origin.x + xAxis.x * x + yAxis.x * y + zAxis.x * z,
+        origin.y + xAxis.y * x + yAxis.y * y + zAxis.y * z,
+    )
+    val points = listOf(
+        point(0f, 1f, 0f),
+        point(1f, 1f, 0f),
+        point(0f, 1f, 1f),
+        point(1f, 1f, 1f),
+        point(0f, 0f, 0f),
+        point(1f, 0f, 0f),
+        point(0f, 0f, 1f),
+        point(1f, 0f, 1f),
+    )
+    listOf(
+        0 to 1, 0 to 2, 0 to 4,
+        1 to 3, 1 to 5,
+        2 to 3, 2 to 6,
+        3 to 7,
+        4 to 5, 4 to 6,
+        5 to 7, 6 to 7,
+    ).forEach { (start, end) ->
+        drawLine(
+            color = accent.copy(alpha = 0.76f),
+            start = points[start],
+            end = points[end],
+            strokeWidth = 1.4.dp.toPx(),
+            cap = StrokeCap.Round,
         )
     }
+}
+
+internal data class HoneycombGeometry(
+    val bonds: List<Pair<Offset, Offset>>,
+    val atomCenters: List<Offset>,
+)
+
+internal fun graphiteAbLayerOffset(radiusX: Float, radiusY: Float): Offset =
+    Offset(
+        x = radiusX * sqrt(3f) / 2f,
+        y = radiusY / 2f,
+    )
+
+/**
+ * Builds four edge-sharing hexagons in two staggered rows. Bonds are deduplicated,
+ * so shared edges are never painted twice.
+ */
+internal fun honeycombLayerGeometry(
+    center: Offset,
+    radiusX: Float,
+    radiusY: Float,
+): HoneycombGeometry {
+    val horizontalStep = sqrt(3f) * radiusX
+    val cellCenters = buildList {
+        for (row in 0..1) {
+            for (column in 0..1) {
+                add(
+                    Offset(
+                        x = center.x + (column + row * 0.5f) * horizontalStep,
+                        y = center.y + row * radiusY * 1.5f,
+                    ),
+                )
+            }
+        }
+    }.let { rawCenters ->
+        val averageX = rawCenters.sumOf { it.x.toDouble() }.toFloat() / rawCenters.size
+        val averageY = rawCenters.sumOf { it.y.toDouble() }.toFloat() / rawCenters.size
+        rawCenters.map { point -> point + Offset(center.x - averageX, center.y - averageY) }
+    }
+    val bonds = mutableListOf<Pair<Offset, Offset>>()
+    val seenBonds = mutableSetOf<String>()
+    cellCenters.forEach { cellCenter ->
+        val vertices = (0 until 6).map { index ->
+            val angle = Math.toRadians(30.0 + index * 60.0)
+            Offset(
+                x = cellCenter.x + cos(angle).toFloat() * radiusX,
+                y = cellCenter.y + sin(angle).toFloat() * radiusY,
+            )
+        }
+        vertices.indices.forEach { index ->
+            val start = vertices[index]
+            val end = vertices[(index + 1) % vertices.size]
+            val startKey = "${start.x.roundToInt()}:${start.y.roundToInt()}"
+            val endKey = "${end.x.roundToInt()}:${end.y.roundToInt()}"
+            val bondKey = if (startKey < endKey) "$startKey|$endKey" else "$endKey|$startKey"
+            if (seenBonds.add(bondKey)) bonds += start to end
+        }
+    }
+    val atoms = bonds
+        .flatMap { (start, end) -> listOf(start, end) }
+        .distinctBy { point -> point.x.roundToInt() to point.y.roundToInt() }
+    return HoneycombGeometry(bonds = bonds, atomCenters = atoms)
+}
+
+private fun DrawScope.drawCellAtom(
+    center: Offset,
+    fill: Color,
+    outline: Color,
+    radius: Float,
+    glow: Float,
+    glowColor: Color,
+    dashedOutline: Boolean = false,
+) {
+    drawCircle(
+        color = glowColor.copy(alpha = glow * 0.38f),
+        radius = radius * 2.2f,
+        center = center,
+    )
+    drawCircle(color = fill, radius = radius, center = center)
+    drawCircle(
+        color = outline.copy(alpha = 0.95f),
+        radius = radius,
+        center = center,
+        style = Stroke(
+            width = 1.3.dp.toPx(),
+            pathEffect = if (dashedOutline) {
+                PathEffect.dashPathEffect(floatArrayOf(2.5.dp.toPx(), 2.dp.toPx()))
+            } else {
+                null
+            },
+        ),
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.52f),
+        radius = radius * 0.3f,
+        center = center - Offset(radius * 0.3f, radius * 0.3f),
+    )
+}
+
+internal fun preferredLatticeMotif(
+    kind: CrystalKind,
+    structureType: String,
+): LatticeMotif {
+    val parsed = if (structureType.isBlank()) {
+        LatticeMotif.GENERIC
+    } else {
+        latticeMotif(structureType)
+    }
+    if (parsed != LatticeMotif.GENERIC && latticeMotifCompatible(kind, parsed)) {
+        return parsed
+    }
+    return when (kind) {
+        CrystalKind.CUBIC -> LatticeMotif.CUBIC_LATTICE
+        CrystalKind.HEXAGONAL -> LatticeMotif.HEXAGONAL_LATTICE
+        CrystalKind.TETRAGONAL -> LatticeMotif.GENERIC_TETRAGONAL
+        CrystalKind.ORTHORHOMBIC -> LatticeMotif.GENERIC_ORTHORHOMBIC
+        CrystalKind.TRIGONAL -> LatticeMotif.GENERIC_TRIGONAL
+        CrystalKind.MONOCLINIC -> LatticeMotif.GENERIC_MONOCLINIC
+        CrystalKind.TRICLINIC -> LatticeMotif.GENERIC_TRICLINIC
+        CrystalKind.UNKNOWN -> LatticeMotif.GENERIC
+    }
+}
+
+internal fun latticeMotifCompatible(kind: CrystalKind, motif: LatticeMotif): Boolean =
+    when (motif) {
+        LatticeMotif.CUBIC_LATTICE -> kind == CrystalKind.CUBIC
+        LatticeMotif.GENERIC_TETRAGONAL -> kind == CrystalKind.TETRAGONAL
+        LatticeMotif.GENERIC_ORTHORHOMBIC -> kind == CrystalKind.ORTHORHOMBIC
+        LatticeMotif.GENERIC_TRIGONAL -> kind == CrystalKind.TRIGONAL
+        LatticeMotif.GENERIC_MONOCLINIC -> kind == CrystalKind.MONOCLINIC
+        LatticeMotif.GENERIC_TRICLINIC -> kind == CrystalKind.TRICLINIC
+        LatticeMotif.HEXAGONAL_LATTICE -> kind == CrystalKind.HEXAGONAL
+        LatticeMotif.HEXAGONAL_CLOSE_PACKED ->
+            kind == CrystalKind.HEXAGONAL || kind == CrystalKind.TRIGONAL
+        LatticeMotif.GRAPHITE -> kind == CrystalKind.HEXAGONAL
+        LatticeMotif.SIMPLE_CUBIC,
+        LatticeMotif.FACE_CENTERED,
+        LatticeMotif.DIAMOND,
+        -> kind == CrystalKind.CUBIC
+        LatticeMotif.BODY_CENTERED -> kind == CrystalKind.CUBIC
+        LatticeMotif.BODY_CENTERED_TETRAGONAL -> kind == CrystalKind.TETRAGONAL
+        LatticeMotif.RHOMBOHEDRAL -> kind == CrystalKind.TRIGONAL
+        LatticeMotif.GENERIC -> false
+    }
+
+private fun crystalSystemLabel(kind: CrystalKind): String = when (kind) {
+    CrystalKind.CUBIC -> "立方晶系"
+    CrystalKind.HEXAGONAL -> "六方晶系"
+    CrystalKind.TETRAGONAL -> "四方晶系"
+    CrystalKind.ORTHORHOMBIC -> "正交晶系"
+    CrystalKind.TRIGONAL -> "三方晶系"
+    CrystalKind.MONOCLINIC -> "单斜晶系"
+    CrystalKind.TRICLINIC -> "三斜晶系"
+    CrystalKind.UNKNOWN -> "数据未指定"
+}
+
+private fun latticeCaption(motif: LatticeMotif): String = when (motif) {
+    LatticeMotif.CUBIC_LATTICE -> "立方晶胞轴示意 · 非原子坐标"
+    LatticeMotif.GENERIC_TETRAGONAL -> "四方晶胞轴示意 · 非原子坐标"
+    LatticeMotif.GENERIC_ORTHORHOMBIC -> "正交晶胞轴示意 · 非原子坐标"
+    LatticeMotif.GENERIC_TRIGONAL -> "三方晶胞轴示意 · 非原子坐标"
+    LatticeMotif.GENERIC_MONOCLINIC -> "单斜晶胞轴示意 · 非原子坐标"
+    LatticeMotif.GENERIC_TRICLINIC -> "三斜晶胞轴示意 · 非原子坐标"
+    LatticeMotif.HEXAGONAL_LATTICE -> "六方棱柱轴示意 · 非原子坐标"
+    LatticeMotif.SIMPLE_CUBIC -> "8 个角格点 · 折算 1 个原子/胞"
+    LatticeMotif.BODY_CENTERED -> "8 角 + 1 体心 · 折算 2 个原子/胞"
+    LatticeMotif.FACE_CENTERED -> "8 角 + 6 面心 · 折算 4 个原子/胞"
+    LatticeMotif.DIAMOND -> "金刚石立方 · 折算 8 个原子/胞"
+    LatticeMotif.BODY_CENTERED_TETRAGONAL -> "体心四方（BCT）"
+    LatticeMotif.RHOMBOHEDRAL -> "菱方晶胞 · 8 个顶点 · 折算 1 个原子/胞"
+    LatticeMotif.HEXAGONAL_CLOSE_PACKED -> "HCP 晶胞 · ABAB 堆垛 · 折算 6 个原子/胞"
+    LatticeMotif.GRAPHITE -> "2H 石墨 · 两层错位蜂窝 · 非真实坐标"
+    LatticeMotif.GENERIC -> "通用晶胞示意"
+}
 
 private fun DrawScope.drawLatticeAtom(
     center: Offset,
@@ -632,9 +1277,10 @@ private fun DrawScope.drawLatticeAtom(
     onSurface: Color,
     radius: Float,
     outlined: Boolean = false,
+    glowAlpha: Float = 0.22f,
 ) {
     drawCircle(
-        color = accent.copy(alpha = if (outlined) 0.10f else 0.22f),
+        color = accent.copy(alpha = if (outlined) glowAlpha * 0.45f else glowAlpha),
         radius = radius,
         center = center,
     )
@@ -780,10 +1426,10 @@ internal enum class PhaseKind {
     UNKNOWN,
 }
 
-internal fun phaseKind(standardState: String): PhaseKind = when (standardState.lowercase()) {
-    "gas" -> PhaseKind.GAS
-    "liquid" -> PhaseKind.LIQUID
-    "solid" -> PhaseKind.SOLID
+internal fun phaseKind(standardState: String): PhaseKind = when {
+    standardState.contains("gas", ignoreCase = true) -> PhaseKind.GAS
+    standardState.contains("liquid", ignoreCase = true) -> PhaseKind.LIQUID
+    standardState.contains("solid", ignoreCase = true) -> PhaseKind.SOLID
     else -> PhaseKind.UNKNOWN
 }
 
@@ -800,19 +1446,118 @@ internal enum class CrystalKind {
 
 internal enum class LatticeMotif {
     GENERIC,
+    CUBIC_LATTICE,
+    GENERIC_TETRAGONAL,
+    GENERIC_ORTHORHOMBIC,
+    GENERIC_TRIGONAL,
+    GENERIC_MONOCLINIC,
+    GENERIC_TRICLINIC,
+    HEXAGONAL_LATTICE,
     SIMPLE_CUBIC,
     BODY_CENTERED,
     FACE_CENTERED,
     DIAMOND,
+    BODY_CENTERED_TETRAGONAL,
+    RHOMBOHEDRAL,
     HEXAGONAL_CLOSE_PACKED,
     GRAPHITE,
+}
+
+internal enum class LatticeSiteRole {
+    CORNER,
+    FACE,
+    INTERIOR,
+}
+
+internal data class LatticeSite(
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val role: LatticeSiteRole,
+)
+
+internal fun cubicLatticeSites(motif: LatticeMotif): List<LatticeSite> {
+    val corners = buildList {
+        for (x in listOf(0f, 1f)) {
+            for (y in listOf(0f, 1f)) {
+                for (z in listOf(0f, 1f)) {
+                    add(LatticeSite(x, y, z, LatticeSiteRole.CORNER))
+                }
+            }
+        }
+    }
+    val faceCenters = listOf(
+        LatticeSite(0.5f, 0.5f, 0f, LatticeSiteRole.FACE),
+        LatticeSite(0.5f, 0.5f, 1f, LatticeSiteRole.FACE),
+        LatticeSite(0f, 0.5f, 0.5f, LatticeSiteRole.FACE),
+        LatticeSite(1f, 0.5f, 0.5f, LatticeSiteRole.FACE),
+        LatticeSite(0.5f, 1f, 0.5f, LatticeSiteRole.FACE),
+        LatticeSite(0.5f, 0f, 0.5f, LatticeSiteRole.FACE),
+    )
+    val bodyCenter = LatticeSite(0.5f, 0.5f, 0.5f, LatticeSiteRole.INTERIOR)
+    val diamondBasis = listOf(
+        LatticeSite(0.25f, 0.25f, 0.25f, LatticeSiteRole.INTERIOR),
+        LatticeSite(0.25f, 0.75f, 0.75f, LatticeSiteRole.INTERIOR),
+        LatticeSite(0.75f, 0.25f, 0.75f, LatticeSiteRole.INTERIOR),
+        LatticeSite(0.75f, 0.75f, 0.25f, LatticeSiteRole.INTERIOR),
+    )
+    return when (motif) {
+        LatticeMotif.SIMPLE_CUBIC -> corners
+        LatticeMotif.BODY_CENTERED,
+        LatticeMotif.BODY_CENTERED_TETRAGONAL,
+        -> corners + bodyCenter
+        LatticeMotif.FACE_CENTERED -> corners + faceCenters
+        LatticeMotif.DIAMOND -> corners + faceCenters + diamondBasis
+        LatticeMotif.GENERIC,
+        LatticeMotif.CUBIC_LATTICE,
+        LatticeMotif.GENERIC_TETRAGONAL,
+        LatticeMotif.GENERIC_ORTHORHOMBIC,
+        LatticeMotif.GENERIC_TRIGONAL,
+        LatticeMotif.GENERIC_MONOCLINIC,
+        LatticeMotif.GENERIC_TRICLINIC,
+        LatticeMotif.HEXAGONAL_LATTICE,
+        LatticeMotif.RHOMBOHEDRAL,
+        LatticeMotif.HEXAGONAL_CLOSE_PACKED,
+        LatticeMotif.GRAPHITE,
+        -> emptyList()
+    }
+}
+
+internal fun diamondTetrahedralBondIndices(sites: List<LatticeSite>): List<Pair<Int, Int>> {
+    if (sites.size < 5) return emptyList()
+    return sites.indices
+        .filter { index -> sites[index].role == LatticeSiteRole.INTERIOR }
+        .flatMap { interiorIndex ->
+            val source = sites[interiorIndex]
+            sites.indices
+                .asSequence()
+                .filter { index -> index != interiorIndex }
+                .sortedBy { index ->
+                    val candidate = sites[index]
+                    val dx = source.x - candidate.x
+                    val dy = source.y - candidate.y
+                    val dz = source.z - candidate.z
+                    dx * dx + dy * dy + dz * dz
+                }
+                .take(4)
+                .map { neighborIndex -> interiorIndex to neighborIndex }
+                .toList()
+        }
+        .distinctBy { (start, end) -> if (start < end) "$start:$end" else "$end:$start" }
 }
 
 internal fun latticeMotif(value: String): LatticeMotif {
     val normalized = value.lowercase()
     return when {
+        normalized.contains("hexagonal lattice") &&
+            !normalized.contains("close") &&
+            !normalized.contains("hcp") -> LatticeMotif.HEXAGONAL_LATTICE
         normalized.contains("diamond") -> LatticeMotif.DIAMOND
         normalized.contains("graphite") -> LatticeMotif.GRAPHITE
+        normalized.contains("body-centered tetragonal") ||
+            normalized.contains("body centred tetragonal") ||
+            normalized.contains("bct") -> LatticeMotif.BODY_CENTERED_TETRAGONAL
+        normalized.contains("rhombohedral") -> LatticeMotif.RHOMBOHEDRAL
         !normalized.contains("does not specify hcp") &&
             (normalized.contains("hexagonal close") || normalized.contains("hcp")) ->
             LatticeMotif.HEXAGONAL_CLOSE_PACKED
@@ -820,19 +1565,30 @@ internal fun latticeMotif(value: String): LatticeMotif {
             LatticeMotif.BODY_CENTERED
         normalized.contains("face-centered") || normalized.contains("fcc") ->
             LatticeMotif.FACE_CENTERED
-        normalized.contains("simple cubic") || normalized.contains("sc") ->
+        normalized.contains("simple cubic") || SIMPLE_CUBIC_SYMBOL.containsMatchIn(normalized) ->
             LatticeMotif.SIMPLE_CUBIC
         else -> LatticeMotif.GENERIC
     }
 }
 
-private fun latticeMotifLabel(motif: LatticeMotif): String = when (motif) {
-    LatticeMotif.GENERIC -> "结构示意"
-    LatticeMotif.SIMPLE_CUBIC -> "简单立方"
-    LatticeMotif.BODY_CENTERED -> "体心立方"
-    LatticeMotif.FACE_CENTERED -> "面心立方"
-    LatticeMotif.DIAMOND -> "金刚石型"
-    LatticeMotif.HEXAGONAL_CLOSE_PACKED -> "六方密堆积"
+private val SIMPLE_CUBIC_SYMBOL = Regex("""(?:^|\W)sc(?:$|\W)""")
+
+internal fun latticeMotifLabel(motif: LatticeMotif): String = when (motif) {
+    LatticeMotif.GENERIC -> "数据未指定"
+    LatticeMotif.CUBIC_LATTICE -> "立方晶系 · 理想化晶胞"
+    LatticeMotif.GENERIC_TETRAGONAL -> "四方晶系 · 理想化晶胞"
+    LatticeMotif.GENERIC_ORTHORHOMBIC -> "正交晶系 · 理想化晶胞"
+    LatticeMotif.GENERIC_TRIGONAL -> "三方晶系 · 理想化晶胞"
+    LatticeMotif.GENERIC_MONOCLINIC -> "单斜晶系 · 理想化晶胞"
+    LatticeMotif.GENERIC_TRICLINIC -> "三斜晶系 · 理想化晶胞"
+    LatticeMotif.HEXAGONAL_LATTICE -> "六方晶系 · 理想化晶胞"
+    LatticeMotif.SIMPLE_CUBIC -> "简单立方（SC）"
+    LatticeMotif.BODY_CENTERED -> "体心立方（BCC）"
+    LatticeMotif.FACE_CENTERED -> "面心立方（FCC）"
+    LatticeMotif.DIAMOND -> "金刚石立方"
+    LatticeMotif.BODY_CENTERED_TETRAGONAL -> "体心四方（BCT）"
+    LatticeMotif.RHOMBOHEDRAL -> "菱方晶胞（α 角示意）"
+    LatticeMotif.HEXAGONAL_CLOSE_PACKED -> "六方最密堆积（HCP）"
     LatticeMotif.GRAPHITE -> "石墨层状"
 }
 

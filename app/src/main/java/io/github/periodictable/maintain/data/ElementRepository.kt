@@ -37,6 +37,22 @@ class ElementRepository(private val context: Context) {
         CompoundReferenceParser.parse(json)
     }
 
+    val chemistryReferences: ChemistryReferenceData by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val json = context.assets
+            .open("chemistry_reference.json")
+            .bufferedReader()
+            .use { it.readText() }
+        ChemistryReferenceParser.parse(json)
+    }
+
+    val molecularDipoles: MolecularDipoleData by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val json = context.assets
+            .open("molecular_dipoles.json")
+            .bufferedReader()
+            .use { it.readText() }
+        MolecularDipoleParser.parse(json)
+    }
+
     fun byNumber(number: Int): Element? = elements.firstOrNull { it.atomicNumber == number }
 
     fun search(query: String, category: ElementCategory?): List<Element> {

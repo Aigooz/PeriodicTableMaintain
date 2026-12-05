@@ -1,6 +1,11 @@
 package io.github.periodictable.maintain.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,9 +29,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -39,6 +51,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -47,6 +60,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,6 +73,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.periodictable.maintain.BuildConfig
 import io.github.periodictable.maintain.data.Element
@@ -401,6 +419,18 @@ private fun CompareRow(label: String, values: List<String>) {
 fun AboutPrivacyScreen(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
+    tableForm: PeriodicTableForm = PeriodicTableForm.IUPAC,
+    onTableFormChange: (PeriodicTableForm) -> Unit = {},
+    cellMetric: ElementCellMetric = ElementCellMetric.NONE,
+    onCellMetricChange: (ElementCellMetric) -> Unit = {},
+    lanthanidesExpanded: Boolean = true,
+    actinidesExpanded: Boolean = true,
+    onLanthanidesExpandedChange: (Boolean) -> Unit = {},
+    onActinidesExpandedChange: (Boolean) -> Unit = {},
+    onOpenIsotopes: () -> Unit = {},
+    onOpenReferenceTables: () -> Unit = {},
+    onOpenReactions: () -> Unit = {},
+    onOpenCalculator: () -> Unit = {},
     updateState: UpdateUiState = UpdateUiState(),
     onCheckForUpdate: () -> Unit = {},
     onDownloadUpdate: () -> Unit = {},
@@ -425,49 +455,288 @@ fun AboutPrivacyScreen(
     var confirmImport by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf(false)
     }
+    var metricMenuExpanded by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "关于与隐私",
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFD6A62E), Color(0xFF8B5A12)),
+                            ),
+                            RoundedCornerShape(10.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    OutlinedButton(onClick = { showPrivacy = true }) { Text("查看隐私说明") }
-                    OutlinedButton(onClick = onBack) { Text("返回") }
+                    Text(
+                        "Au",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "设置",
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "周期表外观、化学工具与更新",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(onClick = onBack) { Text("返回") }
+            }
+        }
+        item {
+            SettingsSectionCard(
+                title = "周期表",
+                subtitle = "当前：${tableForm.displayName} · ${cellMetric.displayName}",
+                accent = Color(0xFF176B5B),
+            ) {
+                Text(
+                    "表格形式",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                val forms = PeriodicTableForm.entries
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TableFormChoice(
+                        option = forms[0],
+                        selected = tableForm == forms[0],
+                        onClick = { onTableFormChange(forms[0]) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TableFormChoice(
+                        option = forms[1],
+                        selected = tableForm == forms[1],
+                        onClick = { onTableFormChange(forms[1]) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TableFormChoice(
+                        option = forms[2],
+                        selected = tableForm == forms[2],
+                        onClick = { onTableFormChange(forms[2]) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TableFormChoice(
+                        option = forms[3],
+                        selected = tableForm == forms[3],
+                        onClick = { onTableFormChange(forms[3]) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text(
+                    tableForm.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    "元素格顶部显示",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Box {
+                    OutlinedButton(
+                        onClick = { metricMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.Start,
+                        ) {
+                            Text(
+                                cellMetric.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "在元素符号上方显示所选数据",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            androidx.compose.material.icons.Icons.Default.ArrowDropDown,
+                            contentDescription = "选择元素格显示内容",
+                        )
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = metricMenuExpanded,
+                        onDismissRequest = { metricMenuExpanded = false },
+                    ) {
+                        ElementCellMetric.entries.forEach { option ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (option == cellMetric) {
+                                            Icon(
+                                                androidx.compose.material.icons.Icons.Default.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                        } else {
+                                            Spacer(Modifier.size(17.dp))
+                                        }
+                                        Text(option.displayName)
+                                    }
+                                },
+                                onClick = {
+                                    onCellMetricChange(option)
+                                    metricMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "镧系与锕系显示",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "可分别折叠，方便在窄屏上聚焦主表。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "镧系（57–71）",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    androidx.compose.material3.Switch(
+                        checked = lanthanidesExpanded,
+                        onCheckedChange = onLanthanidesExpandedChange,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "锕系（89–103）",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    androidx.compose.material3.Switch(
+                        checked = actinidesExpanded,
+                        onCheckedChange = onActinidesExpandedChange,
+                    )
                 }
             }
         }
         item {
-            Card(shape = RoundedCornerShape(8.dp)) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("维护版原则", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "默认离线：元素、同位素、图片和化学索引均随包提供；" +
-                            "只有主动点击“检查更新”时才访问固定 GitHub Releases。",
+            SettingsSectionCard(
+                title = "化学工具",
+                subtitle = "同位素、参考数据、反应与计算",
+                accent = Color(0xFFB8860B),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsToolTile(
+                        label = "同位素",
+                        icon = Icons.Default.Science,
+                        onClick = onOpenIsotopes,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        "最小权限：网络权限只用于 GitHub 更新；安装权限只在用户确认安装" +
-                            "已下载且校验通过的 APK 时使用。",
+                    SettingsToolTile(
+                        label = "参考图表",
+                        icon = Icons.Default.TableChart,
+                        onClick = onOpenReferenceTables,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text("不初始化 Firebase，不加载远程元素图片，不申请存储权限。")
-                    Text("本地数据：收藏和笔记只写进应用私有 SQLite 数据库。")
-                    Text("无广告、无分析 SDK、无可选遥测。")
-                    Text("官方元素范围：仅 1–118；更高原子序数为假设研究内容，不混入正式表格。")
-                    Text(
-                        "维护版使用独立包名，不会直接读取原版 user_notes.db；" +
-                            "旧笔记需先用工程内只读转换工具生成维护版备份。维护版收藏、笔记和" +
-                            "外观偏好可经系统文件选择器导出为 JSON，也可在确认覆盖后导入。",
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SettingsToolTile(
+                        label = "反应与词典",
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        onClick = onOpenReactions,
+                        modifier = Modifier.weight(1f),
                     )
+                    SettingsToolTile(
+                        label = "摩尔计算",
+                        icon = Icons.Default.Calculate,
+                        onClick = onOpenCalculator,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        item {
+            SettingsSectionCard(
+                title = "外观",
+                subtitle = "主题色随明暗模式自动适配",
+                accent = Color(0xFF176B5B),
+            ) {
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = themeMode == mode,
+                            onClick = { onThemeModeChange(mode) },
+                            label = {
+                                Text(
+                                    when (mode) {
+                                        ThemeMode.SYSTEM -> "跟随系统"
+                                        ThemeMode.LIGHT -> "浅色"
+                                        ThemeMode.DARK -> "深色"
+                                    },
+                                    maxLines = 1,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -482,118 +751,72 @@ fun AboutPrivacyScreen(
             )
         }
         item {
-            Card(shape = RoundedCornerShape(8.dp)) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("外观", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "主题跟随系统，也可固定为浅色或深色。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    androidx.compose.foundation.layout.FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = themeMode == mode,
-                                onClick = { onThemeModeChange(mode) },
-                                label = {
-                                    Text(
-                                        text = when (mode) {
-                                            ThemeMode.SYSTEM -> "系统"
-                                            ThemeMode.LIGHT -> "浅色"
-                                            ThemeMode.DARK -> "深色"
-                                        },
-                                        maxLines = 1,
-                                    )
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+            SettingsSectionCard(
+                title = "数据与隐私",
+                subtitle = "默认离线、最小权限、可主动备份",
+                accent = Color(0xFF176B5B),
+            ) {
+                Text(
+                    "元素与参考数据随安装包离线提供。只有主动检查更新时才访问项目发布页；" +
+                        "不包含广告、数据分析或设备使用情况收集。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showPrivacy = true }) {
+                        Text("隐私说明")
                     }
-                }
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(8.dp)) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("数据说明", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("元素名称、原子量和分类参考 IUPAC / CIAAW 公开数据；应用内 DATA_SOURCES.md 记录来源与边界。")
-                    Text("同位素核素身份和稳定状态采用 NUBASE2020 快照；质量与半衰期优先使用 IAEA NuDat，并保留来源哈希和审计记录。")
-                    Text("科学数据持续修订，应用不承诺适合计量、医疗、安全或商业决策。")
                     OutlinedButton(onClick = { showDocuments = true }) {
-                        Text("查看许可与数据来源")
+                        Text("来源与许可")
                     }
                 }
             }
         }
         item {
-            Card(shape = RoundedCornerShape(8.dp)) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("原始 APK 的已修复问题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("• 移除启动远程检查、Firebase 和 297 条带 token 的图片 URL")
-                    Text("• 移除旧式外部存储、WAKE_LOCK 和 FOREGROUND_SERVICE")
-                    Text("• 网络权限仅用于用户主动触发的 GitHub Releases 更新")
-                    Text("• 删除会打印用户笔记内容的日志")
-                    Text("• 笔记从无主键表改为 element_number 唯一键 + 参数化 upsert")
-                    Text("• 原安装来源常量自比较缺陷不再存在：维护版不依赖安装器渠道")
-                    Text("• 同位素界面只显示清洗后的合法数值，拒绝异常质量与混合格式")
-                }
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(8.dp)) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("版本", fontWeight = FontWeight.SemiBold)
-                    Text("Periodic Table Maintain ${BuildConfig.VERSION_NAME}")
-                    Text("包名：${BuildConfig.APPLICATION_ID}")
-                    Text("不包含原应用的签名、包名身份或 Firebase 配置。")
-                }
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(8.dp)) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
+            SettingsSectionCard(
+                title = "本机数据",
+                subtitle = "收藏、笔记与外观偏好",
+                accent = Color(0xFFB8860B),
+            ) {
+                Text(
+                    "备份文件可能包含私人笔记，请只保存到可信位置。重置不会删除元素与参考数据。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("本机数据", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "重置会删除收藏、笔记和外观偏好，但不会影响元素与同位素数据。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    androidx.compose.foundation.layout.FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(onClick = onExportData, enabled = !recovering) {
-                            Text("导出备份")
-                        }
-                        OutlinedButton(
-                            onClick = { confirmImport = true },
-                            enabled = !recovering,
-                        ) {
-                            Text("导入备份")
-                        }
+                    Button(onClick = onExportData, enabled = !recovering) {
+                        Text("导出备份")
                     }
-                    Text(
-                        "备份文件包含收藏、笔记和外观偏好，可能含私人内容。请只保存到可信位置，不要上传给不可信服务。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    OutlinedButton(
+                        onClick = { confirmImport = true },
+                        enabled = !recovering,
+                    ) {
+                        Text("导入备份")
+                    }
                     OutlinedButton(
                         onClick = { confirmRecovery = true },
                         enabled = !recovering,
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (recovering) "正在重置…" else "重置本机用户数据")
+                        Text(if (recovering) "正在重置…" else "重置本机数据")
                     }
                 }
             }
+        }
+        item {
+            Text(
+                "元素周期表维护版 ${BuildConfig.VERSION_NAME}",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
     if (confirmRecovery) {
@@ -662,31 +885,29 @@ fun AboutPrivacyScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("更新日期：2026-12-01", style = MaterialTheme.typography.bodySmall)
+                    Text("更新日期：2026-12-05", style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "1. 默认离线、不收集遥测。只有用户点击“检查更新”时，应用才会访问固定仓库 " +
-                            "Aigooz/PeriodicTableMaintain 的 GitHub Releases；不会自动轮询版本，" +
-                            "也不包含广告、分析、崩溃上报或远程配置 SDK。",
+                        "1. 默认离线，不收集设备使用数据。只有点击“检查更新”时，应用才会访问 " +
+                            "Aigooz/PeriodicTableMaintain 项目的发布页面；不会自动查询版本，" +
+                            "也不包含广告、数据分析、故障上报或远程配置功能。",
                     )
-                    Text("2. 收藏、笔记、主题与显示方式只存放在应用私有 SQLite 数据库。笔记内容不会写入系统日志。")
-                    Text("3. 系统备份和设备迁移已关闭。用户可以主动通过系统文件选择器导出 JSON 备份；文件内容未由应用加密，接收方和存储位置由用户选择。")
+                    Text("2. 收藏、笔记、主题与显示方式只存放在应用私有数据库。笔记内容不会写入系统日志。")
+                    Text("3. 系统备份和设备迁移已关闭。用户可以主动通过系统文件选择器导出结构化备份文件；文件内容未由应用加密，接收方和存储位置由用户选择。")
                     Text("4. 导入备份前会校验格式、数量上限、元素范围和字段类型；校验失败不会改动现有数据。重置操作会删除本机收藏、笔记和外观偏好。")
                     Text(
-                        "5. 应用声明开机完成广播权限，用于恢复桌面小组件的每日刷新；" +
-                            "网络权限只用于用户主动触发的 GitHub 更新；安装未知应用权限只在" +
-                            "用户安装已完整下载并校验通过的 APK 时请求。另有 AndroidX 自动生成、" +
-                            "仅限同签名应用使用的内部动态广播权限。不申请外部存储、位置、相机、" +
-                            "麦克风或后台服务权限。",
+                        "5. 开机广播权限用于恢复桌面小组件的每日刷新；网络权限只用于主动检查更新；" +
+                            "安装外部应用权限只在安装已完整下载并校验的更新包时请求。系统兼容组件" +
+                            "还会声明仅供相同签名应用使用的内部动态广播权限。不申请外部存储、位置、" +
+                            "相机、麦克风或后台服务权限。",
                     )
                     Text(
                         "6. 元素、同位素和物理性质来自公开科学数据快照；来源、许可边界和已知限制" +
-                            "记录在应用附带的 DATA_SOURCES.md、THIRD_PARTY_NOTICES.md 和" +
-                            "ISOTOPE_AUDIT.md。",
+                            "记录在应用附带的“数据来源”“第三方许可与使用边界”和“同位素数据审计”文档中。",
                     )
                     Text("7. 如需删除全部用户数据，可在“关于与隐私”中使用“重置本机用户数据”。卸载应用也会由 Android 删除其私有数据。")
                     Text(
-                        "8. 更新文件保存在应用缓存目录。应用先核对 update.json 中的包名、" +
-                            "versionCode、字节数和 SHA-256，再交给 Android 安装器执行签名与升级校验；" +
+                        "8. 更新文件保存在应用缓存目录。应用先核对更新清单中的应用标识、" +
+                            "版本号、文件大小和完整性校验值，再交给系统安装程序执行签名与升级校验；" +
                             "系统会拒绝不同签名或包名的覆盖安装。",
                     )
                 }
@@ -700,6 +921,289 @@ fun AboutPrivacyScreen(
     }
     if (showDocuments) {
         BundledDocumentsDialog(onDismiss = { showDocuments = false })
+    }
+}
+
+@Composable
+private fun TableFormChoice(
+    option: PeriodicTableForm,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = if (selected) Color(0xFF176B5B) else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column(
+        modifier = modifier
+            .heightIn(min = 122.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (selected) {
+                    Color(0xFF176B5B).copy(alpha = 0.09f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                },
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) {
+                    Color(0xFF176B5B)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = RoundedCornerShape(8.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(9.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                option.controlLabel,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            if (selected) {
+                Icon(
+                    androidx.compose.material.icons.Icons.Default.Check,
+                    contentDescription = "当前布局",
+                    modifier = Modifier.size(16.dp),
+                    tint = Color(0xFF176B5B),
+                )
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+        ) {
+            val gap = 1.2.dp.toPx()
+            val faint = accent.copy(alpha = 0.22f)
+            when (option) {
+                PeriodicTableForm.IUPAC -> {
+                    val columns = 18
+                    val rows = 9
+                    val cellWidth = size.width / columns
+                    val cellHeight = size.height / rows
+                    repeat(7) { row ->
+                        repeat(columns) { column ->
+                            drawRoundRect(
+                                color = if (
+                                    row == 0 && (column == 0 || column == 17) ||
+                                    row == 1 && (column == 0 || column == 1 || column == 16 || column == 17)
+                                ) {
+                                    faint
+                                } else {
+                                    accent.copy(alpha = 0.64f)
+                                },
+                                topLeft = androidx.compose.ui.geometry.Offset(
+                                    column * cellWidth + gap,
+                                    row * cellHeight + gap,
+                                ),
+                                size = androidx.compose.ui.geometry.Size(
+                                    (cellWidth - gap * 2).coerceAtLeast(1f),
+                                    (cellHeight - gap * 2).coerceAtLeast(1f),
+                                ),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                            )
+                        }
+                    }
+                    listOf(7 to 2, 8 to 2).forEach { (row, start) ->
+                        repeat(15) { index ->
+                            drawRoundRect(
+                                color = accent.copy(alpha = 0.48f),
+                                topLeft = androidx.compose.ui.geometry.Offset(
+                                    (start + index) * cellWidth + gap,
+                                    row * cellHeight + gap,
+                                ),
+                                size = androidx.compose.ui.geometry.Size(
+                                    (cellWidth - gap * 2).coerceAtLeast(1f),
+                                    (cellHeight - gap * 2).coerceAtLeast(1f),
+                                ),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+                PeriodicTableForm.SHORT -> {
+                    val columns = 10
+                    val rows = 8
+                    val cellWidth = size.width / columns
+                    val cellHeight = size.height / rows
+                    repeat(7) { row ->
+                        repeat(columns) { column ->
+                            drawRoundRect(
+                                color = accent.copy(alpha = 0.62f),
+                                topLeft = androidx.compose.ui.geometry.Offset(
+                                    column * cellWidth + gap,
+                                    row * cellHeight + gap,
+                                ),
+                                size = androidx.compose.ui.geometry.Size(
+                                    (cellWidth - gap * 2).coerceAtLeast(1f),
+                                    (cellHeight - gap * 2).coerceAtLeast(1f),
+                                ),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                            )
+                        }
+                    }
+                    repeat(10) { index ->
+                        drawRoundRect(
+                            color = accent.copy(alpha = 0.42f),
+                            topLeft = androidx.compose.ui.geometry.Offset(
+                                index * cellWidth + gap,
+                                7 * cellHeight + gap,
+                            ),
+                            size = androidx.compose.ui.geometry.Size(
+                                (cellWidth - gap * 2).coerceAtLeast(1f),
+                                (cellHeight - gap * 2).coerceAtLeast(1f),
+                            ),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                        )
+                    }
+                }
+                PeriodicTableForm.GROUPED -> {
+                    val rows = listOf(
+                        0.16f to 0.32f,
+                        0.38f to 0.55f,
+                        0.61f to 0.82f,
+                        0.84f to 0.98f,
+                    )
+                    rows.forEachIndexed { index, (top, bottom) ->
+                        drawRoundRect(
+                            color = accent.copy(alpha = 0.28f + index * 0.12f),
+                            topLeft = androidx.compose.ui.geometry.Offset(
+                                size.width * (0.04f + index * 0.035f),
+                                size.height * top,
+                            ),
+                            size = androidx.compose.ui.geometry.Size(
+                                size.width * (0.88f - index * 0.11f),
+                                size.height * (bottom - top),
+                            ),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                        )
+                    }
+                }
+                PeriodicTableForm.LIST -> {
+                    repeat(6) { index ->
+                        drawRoundRect(
+                            color = if (index == 0) {
+                                accent.copy(alpha = 0.72f)
+                            } else {
+                                faint.copy(alpha = 0.52f)
+                            },
+                            topLeft = androidx.compose.ui.geometry.Offset(
+                                2.dp.toPx() + index * 2.dp.toPx(),
+                                index * size.height / 6f + gap,
+                            ),
+                            size = androidx.compose.ui.geometry.Size(
+                                size.width - 4.dp.toPx() - index * 4.dp.toPx(),
+                                size.height / 6f - gap * 2,
+                            ),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            option.description,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+        )
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    subtitle: String,
+    accent: Color,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.52f),
+                RoundedCornerShape(10.dp),
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(accent, accent.copy(alpha = 0.24f)),
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .background(accent.copy(alpha = 0.14f), RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(accent, CircleShape),
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            HorizontalDivider(color = accent.copy(alpha = 0.16f))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsToolTile(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 54.dp),
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(label, maxLines = 1)
     }
 }
 
@@ -851,12 +1355,12 @@ private fun UpdateCard(
                 OutlinedButton(onClick = onOpenGitHub) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("打开 GitHub 发布页")
+                    Text("打开项目发布页")
                 }
             }
             Text(
-                "更新包只从固定 GitHub Releases 下载；完整下载后会核对包名、versionCode、" +
-                    "文件大小和 SHA-256，再由 Android 系统执行签名校验与安装。",
+                "更新包只从指定项目发布页下载；下载完成后会核对应用标识、版本号、" +
+                    "文件大小和完整性校验值，再由系统执行签名校验与安装。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

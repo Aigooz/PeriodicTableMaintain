@@ -9,11 +9,16 @@ import com.google.gson.JsonParser
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 class UpdateClient(
     private val context: Context,
@@ -23,8 +28,8 @@ class UpdateClient(
     private val manifestAssetName: String,
     private val apkAssetName: String,
 ) {
-    @Volatile
-    private var activeDownloadConnection: HttpURLConnection? = null
+    private val activeDownloadConnections =
+        Collections.synchronizedSet(mutableSetOf<HttpURLConnection>())
 
     @Volatile
     private var downloadEpoch = 0L
@@ -32,7 +37,12 @@ class UpdateClient(
     fun cancelActiveDownload() {
         synchronized(this) {
             downloadEpoch++
-            activeDownloadConnection?.disconnect()
+            val connections = synchronized(activeDownloadConnections) {
+                activeDownloadConnections.toList()
+            }
+            connections.forEach { connection ->
+                runCatching { connection.disconnect() }
+            }
         }
     }
 
@@ -45,9 +55,9 @@ class UpdateClient(
         val release = GitHubReleaseParser.parseRelease(releaseJson)
         val manifestAsset = GitHubReleaseParser.asset(release, manifestAssetName)
         val manifestJson = requestText(
-            url = manifestAsset.apiDownloadUrl ?: manifestAsset.downloadUrl,
+            url = manifestAsset.downloadUrl,
             accept = "application/octet-stream",
-            description = "读取 update.json",
+            description = "读取更新清单",
         )
         return GitHubReleaseParser.resolveRelease(
             release = release,
@@ -94,59 +104,86 @@ class UpdateClient(
             .filter { it.name != finalFile.name }
         previousStaleFiles.forEach { it.delete() }
 
-        val connection = openConnection(
-            url = asset.apiDownloadUrl ?: asset.downloadUrl,
-            accept = "application/octet-stream",
-            connectTimeout = 0,
-            readTimeout = 0,
-            trackAsActiveDownload = true,
-            requestEpoch = requestEpoch,
-        )
         try {
-            ensureDownloadActive(requestEpoch)
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                throw UpdateException("下载 APK 失败：HTTP $status。")
-            }
-            val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
+            val downloaded = AtomicLong(0L)
+            val lastReportAt = AtomicLong(0L)
+            val reportLock = Any()
             onProgress(0L, manifest.apkByteSize)
-            BufferedInputStream(connection.inputStream).use { input ->
-                FileOutputStream(partialFile).use { output ->
-                    val buffer = ByteArray(256 * 1024)
-                    var lastReportAt = 0L
-                    while (downloaded < manifest.apkByteSize) {
-                        ensureDownloadActive(requestEpoch)
-                        val remaining = manifest.apkByteSize - downloaded
-                        val requestedBytes = minOf(buffer.size.toLong(), remaining).toInt()
-                        val read = input.read(buffer, 0, requestedBytes)
-                        if (read < 0) break
-                        if (read == 0) continue
-                        output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
-                        downloaded += read
-                        val now = System.nanoTime()
-                        if (downloaded == manifest.apkByteSize ||
-                            now - lastReportAt >= PROGRESS_REPORT_INTERVAL_NS
-                        ) {
-                            lastReportAt = now
-                            onProgress(downloaded, manifest.apkByteSize)
-                        }
+
+            fun reportProgress(force: Boolean = false) {
+                val current = downloaded.get()
+                val now = System.nanoTime()
+                synchronized(reportLock) {
+                    if (
+                        force ||
+                        now - lastReportAt.get() >= PROGRESS_REPORT_INTERVAL_NS
+                    ) {
+                        lastReportAt.set(now)
+                        onProgress(current, manifest.apkByteSize)
                     }
-                    output.fd.sync()
                 }
             }
-            if (downloaded != manifest.apkByteSize) {
+
+            val useParallelRanges = shouldUseParallelRanges(
+                apkByteSize = manifest.apkByteSize,
+                serverSupportsRanges = supportsByteRanges(asset.downloadUrl, requestEpoch),
+            )
+            if (useParallelRanges) {
+                try {
+                    downloadParallel(
+                        url = asset.downloadUrl,
+                        destination = partialFile,
+                        totalBytes = manifest.apkByteSize,
+                        requestEpoch = requestEpoch,
+                        downloaded = downloaded,
+                        reportProgress = ::reportProgress,
+                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    ensureDownloadActive(requestEpoch)
+                    downloaded.set(0L)
+                    reportProgress(force = true)
+                    downloadSequential(
+                        url = asset.downloadUrl,
+                        destination = partialFile,
+                        totalBytes = manifest.apkByteSize,
+                        requestEpoch = requestEpoch,
+                        downloaded = downloaded,
+                        reportProgress = ::reportProgress,
+                    )
+                }
+            } else {
+                downloadSequential(
+                    url = asset.downloadUrl,
+                    destination = partialFile,
+                    totalBytes = manifest.apkByteSize,
+                    requestEpoch = requestEpoch,
+                    downloaded = downloaded,
+                    reportProgress = ::reportProgress,
+                )
+            }
+            reportProgress(force = true)
+            if (downloaded.get() != manifest.apkByteSize || partialFile.length() != manifest.apkByteSize) {
                 throw UpdateException(
-                    "下载字节数不匹配：收到 $downloaded，期望 ${manifest.apkByteSize}。",
+                    "下载字节数不匹配：收到 ${downloaded.get()}，期望 ${manifest.apkByteSize}。",
                 )
             }
             onVerifying()
+            val digest = MessageDigest.getInstance("SHA-256")
+            BufferedInputStream(partialFile.inputStream()).use { input ->
+                val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read > 0) digest.update(buffer, 0, read)
+                }
+            }
             val actualSha256 = digest.digest().joinToString("") { byte ->
                 "%02X".format(Locale.ROOT, byte.toInt() and 0xff)
             }
             if (actualSha256 != manifest.normalizedSha256()) {
-                throw UpdateException("APK SHA-256 校验失败，请重新下载。")
+                throw UpdateException("安装包完整性校验失败，请重新下载。")
             }
             verifyDownloadedApk(partialFile, manifest)
             if (finalFile.exists() && !finalFile.delete()) {
@@ -170,11 +207,192 @@ class UpdateClient(
         } catch (error: Exception) {
             partialFile.delete()
             throw UpdateException(networkMessage(error), error)
-        } finally {
-            connection.disconnect()
-            if (activeDownloadConnection === connection) {
-                activeDownloadConnection = null
+        }
+    }
+
+    private fun downloadSequential(
+        url: String,
+        destination: File,
+        totalBytes: Long,
+        requestEpoch: Long,
+        downloaded: AtomicLong,
+        reportProgress: (Boolean) -> Unit,
+    ) {
+        val connection = openConnection(
+            url = url,
+            accept = "application/octet-stream",
+            connectTimeout = 0,
+            readTimeout = 0,
+            trackAsActiveDownload = true,
+            requestEpoch = requestEpoch,
+            range = null,
+        )
+        try {
+            ensureDownloadActive(requestEpoch)
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw UpdateException("下载安装包失败：HTTP $status。")
             }
+            BufferedInputStream(connection.inputStream).use { input ->
+                FileOutputStream(destination).use { output ->
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                    while (downloaded.get() < totalBytes) {
+                        ensureDownloadActive(requestEpoch)
+                        val remaining = totalBytes - downloaded.get()
+                        val requestedBytes = minOf(buffer.size.toLong(), remaining).toInt()
+                        val read = input.read(buffer, 0, requestedBytes)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        output.write(buffer, 0, read)
+                        downloaded.addAndGet(read.toLong())
+                        reportProgress(false)
+                    }
+                    output.fd.sync()
+                }
+            }
+        } finally {
+            untrackConnection(connection)
+        }
+    }
+
+    private fun downloadParallel(
+        url: String,
+        destination: File,
+        totalBytes: Long,
+        requestEpoch: Long,
+        downloaded: AtomicLong,
+        reportProgress: (Boolean) -> Unit,
+    ) {
+        val ranges = downloadByteRanges(totalBytes, DOWNLOAD_CONNECTION_COUNT)
+        RandomAccessFile(destination, "rw").use { file ->
+            file.setLength(totalBytes)
+        }
+        val executor = Executors.newFixedThreadPool(ranges.size) { runnable ->
+            Thread(runnable, "periodic-update-range").apply { isDaemon = true }
+        }
+        try {
+            val futures = ranges.map { range ->
+                executor.submit {
+                    downloadRange(
+                        url = url,
+                        destination = destination,
+                        range = range,
+                        requestEpoch = requestEpoch,
+                        downloaded = downloaded,
+                        reportProgress = reportProgress,
+                    )
+                }
+            }
+            try {
+                futures.forEach { future ->
+                    future.get()
+                }
+            } catch (error: java.util.concurrent.ExecutionException) {
+                val cause = error.cause
+                disconnectActiveDownloads()
+                when (cause) {
+                    is CancellationException -> throw cause
+                    is UpdateException -> throw cause
+                    else -> throw UpdateException(
+                        networkMessage(cause as? Exception ?: Exception(cause)),
+                        cause,
+                    )
+                }
+            } catch (error: CancellationException) {
+                disconnectActiveDownloads()
+                throw error
+            } catch (error: Exception) {
+                disconnectActiveDownloads()
+                throw error
+            }
+        } finally {
+            executor.shutdownNow()
+            runCatching {
+                executor.awaitTermination(
+                    PARALLEL_SHUTDOWN_WAIT_SECONDS,
+                    TimeUnit.SECONDS,
+                )
+            }
+        }
+    }
+
+    private fun downloadRange(
+        url: String,
+        destination: File,
+        range: LongRange,
+        requestEpoch: Long,
+        downloaded: AtomicLong,
+        reportProgress: (Boolean) -> Unit,
+    ) {
+        val connection = openConnection(
+            url = url,
+            accept = "application/octet-stream",
+            connectTimeout = 0,
+            readTimeout = 0,
+            trackAsActiveDownload = true,
+            requestEpoch = requestEpoch,
+            range = range,
+        )
+        try {
+            ensureDownloadActive(requestEpoch)
+            val status = connection.responseCode
+            if (status != HttpURLConnection.HTTP_PARTIAL) {
+                throw UpdateException("下载服务器未接受分段请求：HTTP $status。")
+            }
+            val contentRange = connection.getHeaderField("Content-Range").orEmpty()
+            if (!contentRange.startsWith("bytes ${range.first}-", ignoreCase = true)) {
+                throw UpdateException("下载服务器返回了不匹配的分段范围。")
+            }
+            BufferedInputStream(connection.inputStream).use { input ->
+                RandomAccessFile(destination, "rw").use { output ->
+                    output.seek(range.first)
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                    var received = 0L
+                    val expected = range.last - range.first + 1L
+                    while (received < expected) {
+                        ensureDownloadActive(requestEpoch)
+                        val read = input.read(
+                            buffer,
+                            0,
+                            minOf(buffer.size.toLong(), expected - received).toInt(),
+                        )
+                        if (read < 0) break
+                        if (read == 0) continue
+                        output.write(buffer, 0, read)
+                        received += read
+                        downloaded.addAndGet(read.toLong())
+                        reportProgress(false)
+                    }
+                    if (received != expected) {
+                        throw UpdateException(
+                            "分段下载不完整：收到 $received，期望 $expected。",
+                        )
+                    }
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } finally {
+            untrackConnection(connection)
+        }
+    }
+
+    private fun supportsByteRanges(url: String, requestEpoch: Long): Boolean {
+        val probe = openConnection(
+            url = url,
+            accept = "application/octet-stream",
+            connectTimeout = 0,
+            readTimeout = 0,
+            trackAsActiveDownload = true,
+            requestEpoch = requestEpoch,
+            range = 0L..0L,
+        )
+        return try {
+            probe.responseCode == HttpURLConnection.HTTP_PARTIAL
+        } catch (error: Exception) {
+            false
+        } finally {
+            untrackConnection(probe)
         }
     }
 
@@ -186,6 +404,7 @@ class UpdateClient(
             readTimeout = METADATA_READ_TIMEOUT_MS,
             trackAsActiveDownload = false,
             requestEpoch = null,
+            range = null,
         )
         try {
             val status = connection.responseCode
@@ -203,7 +422,7 @@ class UpdateClient(
         } catch (error: Exception) {
             throw UpdateException(networkMessage(error), error)
         } finally {
-            connection.disconnect()
+            untrackConnection(connection)
         }
     }
 
@@ -214,6 +433,7 @@ class UpdateClient(
         readTimeout: Int,
         trackAsActiveDownload: Boolean,
         requestEpoch: Long?,
+        range: LongRange?,
     ): HttpURLConnection {
         var currentUrl = url
         repeat(MAX_REDIRECTS + 1) { redirectCount ->
@@ -224,12 +444,14 @@ class UpdateClient(
                 this.connectTimeout = connectTimeout
                 this.readTimeout = readTimeout
                 setRequestProperty("Accept", accept)
+                setRequestProperty("Accept-Encoding", "identity")
                 setRequestProperty("User-Agent", "PeriodicTableMaintain-Updater")
                 if (accept.contains("github") ||
                     targetUrl.host.equals("api.github.com", ignoreCase = true)
                 ) {
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 }
+                range?.let { setRequestProperty("Range", "bytes=${it.first}-${it.last}") }
             }
             if (trackAsActiveDownload && requestEpoch != null) {
                 synchronized(this) {
@@ -237,28 +459,46 @@ class UpdateClient(
                         connection.disconnect()
                         throw CancellationException("更新下载已取消。")
                     }
-                    activeDownloadConnection = connection
+                    synchronized(activeDownloadConnections) {
+                        activeDownloadConnections += connection
+                    }
                 }
             }
             val status = runCatching { connection.responseCode }.getOrElse { error ->
-                connection.disconnect()
+                untrackConnection(connection)
                 throw error
             }
             if (status !in REDIRECT_STATUS_CODES) {
                 return connection
             }
             if (redirectCount == MAX_REDIRECTS) {
-                connection.disconnect()
+                untrackConnection(connection)
                 throw UpdateException("GitHub 重定向次数过多。")
             }
             val nextUrl = GitHubUpdateUrls.resolveRedirect(
                 currentUrl = currentUrl,
                 location = connection.getHeaderField("Location"),
             )
-            connection.disconnect()
+            untrackConnection(connection)
             currentUrl = nextUrl
         }
         throw UpdateException("GitHub 重定向次数过多。")
+    }
+
+    private fun untrackConnection(connection: HttpURLConnection) {
+        synchronized(activeDownloadConnections) {
+            activeDownloadConnections.remove(connection)
+        }
+        runCatching { connection.disconnect() }
+    }
+
+    private fun disconnectActiveDownloads() {
+        val connections = synchronized(activeDownloadConnections) {
+            activeDownloadConnections.toList()
+        }
+        connections.forEach { connection ->
+            runCatching { connection.disconnect() }
+        }
     }
 
     private fun ensureDownloadActive(requestEpoch: Long) {
@@ -298,7 +538,7 @@ class UpdateClient(
         }
         val packageManager = context.packageManager
         val archive = packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
-            ?: throw UpdateException("无法读取下载的 APK 包信息。")
+            ?: throw UpdateException("无法读取下载安装包的包信息。")
         val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             archive.longVersionCode
         } else {
@@ -308,7 +548,7 @@ class UpdateClient(
             archiveVersionCode != manifest.versionCode.toLong() ||
             archive.versionName != manifest.versionName
         ) {
-            throw UpdateException("APK 包名或版本与 update.json 不一致。")
+            throw UpdateException("安装包包名或版本与更新清单不一致。")
         }
 
         val installed = packageManager.getPackageInfo(applicationId, flags)
@@ -318,7 +558,7 @@ class UpdateClient(
             installedCertificates.isEmpty() ||
             archiveCertificates != installedCertificates
         ) {
-            throw UpdateException("APK 签名证书与当前应用不一致。")
+            throw UpdateException("安装包签名证书与当前应用不一致。")
         }
     }
 
@@ -390,9 +630,35 @@ class UpdateClient(
         private const val MAX_REDIRECTS = 10
         private const val MAX_METADATA_CHARACTERS = 2 * 1024 * 1024
         private const val MAX_ERROR_BODY_CHARACTERS = 64 * 1024
+        private const val DOWNLOAD_BUFFER_BYTES = 1024 * 1024
+        private const val DOWNLOAD_CONNECTION_COUNT = 4
+        private const val MIN_PARALLEL_DOWNLOAD_BYTES = 4L * 1024L * 1024L
+        private const val PARALLEL_SHUTDOWN_WAIT_SECONDS = 3L
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
     }
 }
+
+internal fun downloadByteRanges(totalBytes: Long, parts: Int = 4): List<LongRange> {
+    require(totalBytes >= 0L) { "totalBytes must not be negative" }
+    if (totalBytes == 0L) return emptyList()
+    val requestedParts = parts.coerceIn(1, 8)
+    val partCount = minOf(requestedParts.toLong(), totalBytes).toInt()
+    val baseSize = totalBytes / partCount
+    val remainder = totalBytes % partCount
+    var start = 0L
+    return (0 until partCount).map { index ->
+        val size = baseSize + if (index < remainder) 1L else 0L
+        val end = start + size - 1L
+        val range = start..end
+        start = end + 1L
+        range
+    }
+}
+
+internal fun shouldUseParallelRanges(
+    apkByteSize: Long,
+    serverSupportsRanges: Boolean,
+): Boolean = apkByteSize >= 4L * 1024L * 1024L && serverSupportsRanges
 
 fun formatBytes(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"

@@ -72,7 +72,7 @@ class UpdateContractTest {
             )
         }
 
-        assertTrue(error.message.orEmpty().contains("applicationId"))
+        assertTrue(error.message.orEmpty().contains("应用标识"))
     }
 
     @Test
@@ -102,7 +102,7 @@ class UpdateContractTest {
             )
         }
 
-        assertTrue(error.message.orEmpty().contains("SHA-256"))
+        assertTrue(error.message.orEmpty().contains("安全摘要"))
     }
 
     @Test

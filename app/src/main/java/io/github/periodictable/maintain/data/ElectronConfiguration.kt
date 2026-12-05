@@ -63,6 +63,11 @@ object ElectronConfiguration {
             .replace(Regex("""\s+"""), " ")
             .trim()
 
+    fun displayConfiguration(configuration: String): String =
+        compactConfiguration(configuration).replace(Regex("""(?<=[spdfg])\d+""", RegexOption.IGNORE_CASE)) { match ->
+            match.value.map { digit -> SUPERSCRIPT_DIGITS[digit.digitToInt()] }.joinToString("")
+        }
+
     fun shellLabel(index: Int): String = when (index) {
         0 -> "K"
         1 -> "L"
@@ -75,4 +80,6 @@ object ElectronConfiguration {
     }
 
     private fun Map<Int, Int>.getValueOrZero(key: Int): Int = this[key] ?: 0
+
+    private val SUPERSCRIPT_DIGITS = listOf('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
 }
