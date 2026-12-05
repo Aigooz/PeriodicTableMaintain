@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -214,8 +215,8 @@ fun AdvancedPeriodicTable(
     CompositionLocalProvider(LocalPeriodicTableTextMeasurer provides tableTextMeasurer) {
         Surface(
             modifier = modifier,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.background,
+            shape = RoundedCornerShape(0.dp),
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (showControls) {
@@ -749,15 +750,10 @@ internal fun IupacTableLayout(
     val horizontalGap = 1.dp
     val verticalGap = 1.dp
     val columnCount = 18
-    val baseRowHeight = 31.dp
-    val availableCellWidth = (
-        availableWidth.value - horizontalGap.value * (columnCount - 1)
-    ) / columnCount
-    val cellWidth = availableCellWidth
-        .takeIf { it.isFinite() && it > 0f }
-        ?.coerceIn(12f, 64f)
-        ?.dp
-        ?: 38.dp
+    // Keep the table legible at its default scale. The viewport scrolls and
+    // the surrounding canvas handles pinch zoom, so fitting 18 columns into a
+    // phone width would make symbols unreadably small.
+    val cellWidth = 68.dp
 
     val baseRows = remember(elements) {
         arrayOfNulls<Element>(18 * 7).also { rows ->
@@ -774,18 +770,16 @@ internal fun IupacTableLayout(
             }
         }
 
-    val actualCellWidth = minOf(
-        cellWidth,
-        (availableWidth.value / 18f - horizontalGap.value).coerceAtLeast(12f).dp,
-    )
-    val rowHeight = compactTableRowHeight(actualCellWidth)
+    val actualCellWidth = cellWidth
+    val rowHeight = 54.dp
     val tableWidth = actualCellWidth * 18 + horizontalGap * 17
     val horizontalScroll = rememberScrollState()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .horizontalScroll(horizontalScroll),
+            .horizontalScroll(horizontalScroll)
+            .verticalScroll(rememberScrollState()),
     ) {
         Column(
             modifier = Modifier
@@ -1676,7 +1670,7 @@ private fun PeriodicElementCell(
         element.category.color
     }
     val container = if (darkSurface) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.background
     } else {
         categoryColor.copy(alpha = if (highlighted) 0.14f else 0.07f)
     }
@@ -1686,14 +1680,14 @@ private fun PeriodicElementCell(
     val shape = RoundedCornerShape(if (compact) 4.dp else 6.dp)
     val textMeasurer = requireNotNull(LocalPeriodicTableTextMeasurer.current)
     val numberStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 6.sp,
-        lineHeight = 6.5.sp,
+        fontSize = if (compact) 10.sp else 11.sp,
+        lineHeight = if (compact) 11.sp else 12.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     val symbolStyle = if (compact) {
         MaterialTheme.typography.labelMedium.copy(
-            fontSize = 10.sp,
-            lineHeight = 11.sp,
+            fontSize = 20.sp,
+            lineHeight = 22.sp,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
         )
@@ -1704,13 +1698,13 @@ private fun PeriodicElementCell(
         )
     }
     val nameStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = if (compact) 5.5.sp else 8.sp,
-        lineHeight = if (compact) 6.5.sp else 9.sp,
+        fontSize = if (compact) 12.sp else 13.sp,
+        lineHeight = if (compact) 13.sp else 14.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     val subtitleStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 4.5.sp,
-        lineHeight = 5.5.sp,
+        fontSize = 7.sp,
+        lineHeight = 8.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     val horizontalInset = 2.dp
@@ -1764,7 +1758,7 @@ private fun PeriodicElementCell(
                 }
                 val symbolLayout = measured(element.symbol, symbolStyle)
                 val nameLayout = measured(element.nameZh, nameStyle)
-                val borderWidth = (if (compact) 0.65.dp else 0.9.dp).toPx()
+                val borderWidth = (if (darkSurface) 0.35.dp else 0.75.dp).toPx()
                 val numberTop = 0.5.dp.toPx()
                 val symbolOffset = 2.dp.toPx()
                 val nameBottom = 1.dp.toPx()
@@ -1775,7 +1769,7 @@ private fun PeriodicElementCell(
                         cornerRadius = CornerRadius(corner, corner),
                     )
                     drawRoundRect(
-                        color = categoryColor.copy(alpha = if (darkSurface) 0.7f else 0.44f),
+                        color = categoryColor.copy(alpha = if (darkSurface) 0.14f else 0.38f),
                         cornerRadius = CornerRadius(corner, corner),
                         style = Stroke(width = borderWidth),
                     )

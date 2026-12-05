@@ -4,7 +4,6 @@ package io.github.periodictable.maintain.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,10 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -193,8 +190,8 @@ fun ElementDetailScreen(
         ) { padding ->
             LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
                 ElementHero(
@@ -206,7 +203,6 @@ fun ElementDetailScreen(
                     } else {
                         null
                     },
-                    modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
             if (predictionFlags.isNotEmpty()) {
@@ -461,14 +457,12 @@ private fun ElementHero(
     modifier: Modifier = Modifier,
 ) {
     val largeText = usesLargeTextLayout(LocalDensity.current.fontScale)
-    val accent = element.category.color
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (largeText) 320.dp else 232.dp)
-            .revealOnEntry(delayMillis = 20, travelPx = 18f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF0B1015))
+            .heightIn(min = if (largeText) 360.dp else 286.dp)
+            .clip(RoundedCornerShape(0.dp))
+            .background(Color(0xFF1A1D22))
             .semantics(mergeDescendants = true) {
                 contentDescription =
                     "${element.nameZh}，原子序数 ${element.atomicNumber}，" +
@@ -493,22 +487,11 @@ private fun ElementHero(
                     ),
                 ),
         )
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(size.width * 0.78f, size.height * 0.22f),
-                    radius = size.minDimension * 0.56f,
-                ),
-                radius = size.minDimension * 0.56f,
-                center = Offset(size.width * 0.78f, size.height * 0.22f),
-            )
-        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (largeText) 320.dp else 232.dp)
-                .padding(16.dp),
+                .heightIn(min = if (largeText) 360.dp else 286.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -516,22 +499,7 @@ private fun ElementHero(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
-                Surface(
-                    color = accent,
-                    contentColor = if (accent.luminance() > 0.35f) {
-                        Color(0xFF0B1713)
-                    } else {
-                        Color.White
-                    },
-                    shape = RoundedCornerShape(6.dp),
-                ) {
-                    Text(
-                        element.category.displayName,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                Spacer(Modifier.size(1.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -575,10 +543,15 @@ private fun ElementHero(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                     )
+                    Text(
+                        "${element.atomicNumber} · ${element.nameEn}",
+                        color = Color.White.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 } else {
                     Row(
                         verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
                             element.symbol,
@@ -587,25 +560,82 @@ private fun ElementHero(
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(bottom = 8.dp),
+                        ) {
+                            Text(
+                                element.nameZh,
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${element.atomicNumber} · ${element.nameEn}",
+                                color = Color.White.copy(alpha = 0.82f),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(7.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
-                            element.nameZh,
-                            modifier = Modifier.padding(bottom = 10.dp),
+                            "相对原子质量",
+                            color = Color.White.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Text(
+                            "${element.atomicMassDisplay} u",
                             color = Color.White,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "电子层  ${element.electronShells.joinToString(" · ")}",
+                            color = Color.White.copy(alpha = 0.82f),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier.padding(start = 8.dp),
+                        color = Color(0xFFFFB21A),
+                        contentColor = Color(0xFF251A05),
+                        shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp),
+                    ) {
+                        Text(
+                            element.category.displayName,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    HeroMetric("相对原子质量", element.atomicMassDisplay)
-                    HeroMetric("电子层", element.electronShells.joinToString(" · "))
-                }
             }
         }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(Color(0xFFFFB21A)),
+        )
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.ScrollState
@@ -36,17 +36,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +54,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,11 +127,10 @@ fun PeriodicTableScreen(
     val configuration = LocalConfiguration.current
     val compact = configuration.screenWidthDp < 600
     val fontScale = LocalDensity.current.fontScale
-    val largeText = usesLargeTextLayout(fontScale)
     val focusManager = LocalFocusManager.current
-    var controlsCollapsed by rememberSaveable { mutableStateOf(true) }
-    var sortExpanded by rememberSaveable { mutableStateOf(false) }
-    var metricMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var toolsMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var picker by rememberSaveable { mutableStateOf(TablePicker.NONE) }
     val cellWidth = when {
         fontScale > 1.5f -> 60.dp
         fontScale > 1.15f -> 56.dp
@@ -146,9 +145,8 @@ fun PeriodicTableScreen(
         (!compact || preferGrid)
     val darkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val canSwitchView = compact && query.isBlank() && selectedCategory == null
-    val headerColor = if (darkSurface) Color(0xFF103330) else Color(0xFF073F3B)
-    val headerContentColor = Color(0xFFF5FFFC)
-    val categoryTint = if (darkSurface) 0.28f else 0.24f
+    val headerColor = MaterialTheme.colorScheme.background
+    val headerContentColor = MaterialTheme.colorScheme.onBackground
     val orderedElements = remember(
         elements,
         elementProperties,
@@ -196,242 +194,198 @@ fun PeriodicTableScreen(
         }
     }
     val formLayout = tableForm
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        state = listState,
-        contentPadding = PaddingValues(bottom = 16.dp),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 16.dp),
+        ) {
         item(key = "header") {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(headerColor),
+                    .background(headerColor)
+                    .padding(horizontal = 8.dp),
             ) {
-                PeriodicHeaderBackdrop(Modifier.matchParentSize())
-                Column(
-                    modifier = Modifier.padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 6.dp,
-                        bottom = 8.dp,
-                    ),
-                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(58.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        IconButton(
+                            onClick = { onViewModeChange(!showGrid) },
+                            enabled = canSwitchView,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                if (showGrid) {
+                                    Icons.AutoMirrored.Filled.ViewList
+                                } else {
+                                    Icons.Default.GridView
+                                },
+                                contentDescription = if (showGrid) "切换到列表" else "切换到周期表",
+                                tint = if (canSwitchView) headerContentColor else
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                            )
+                        }
+                        Spacer(Modifier.width(40.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                             Text(
                                 text = "元素周期表",
                                 modifier = Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = headerContentColor,
                                 maxLines = 1,
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                AccentDot(Color(0xFFFFC857))
-                                Text(
-                                    text = "1–118 · 离线数据",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = headerContentColor.copy(alpha = 0.72f),
-                                )
-                            }
-                        }
-                        if (canSwitchView) {
-                            if (showGrid && !largeText) {
-                                IconButton(
-                                    onClick = { onViewModeChange(false) },
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(headerContentColor.copy(alpha = 0.10f)),
-                                ) {
-                                    Icon(
-                                        Icons.Default.ViewAgenda,
-                                        contentDescription = "切换到列表",
-                                        tint = headerContentColor,
-                                    )
-                                }
-                                Spacer(Modifier.width(6.dp))
-                            } else {
-                                IconButton(
-                                    onClick = { onViewModeChange(true) },
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(headerContentColor.copy(alpha = 0.10f)),
-                                ) {
-                                    Icon(
-                                        Icons.Default.GridView,
-                                        contentDescription = "切换到周期表",
-                                        tint = headerContentColor,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        placeholder = {
                             Text(
-                                "搜索名称、符号或序号",
-                                color = headerContentColor.copy(alpha = 0.78f),
+                                "专业版 · 1–118",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = headerContentColor.copy(alpha = 0.78f),
-                            )
-                        },
-                        trailingIcon = if (query.isNotEmpty()) {
-                            {
-                                IconButton(onClick = { onQueryChange("") }) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "清除搜索",
-                                        modifier = Modifier.size(18.dp),
-                                        tint = headerContentColor.copy(alpha = 0.78f),
-                                    )
-                                }
-                            }
-                        } else {
-                            null
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = { focusManager.clearFocus() },
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = headerContentColor,
-                            unfocusedTextColor = headerContentColor,
-                            cursorColor = Color(0xFFFFC857),
-                            focusedContainerColor = headerContentColor.copy(alpha = 0.12f),
-                            unfocusedContainerColor = headerContentColor.copy(alpha = 0.10f),
-                            focusedBorderColor = headerContentColor.copy(alpha = 0.82f),
-                            unfocusedBorderColor = headerContentColor.copy(alpha = 0.34f),
-                            focusedPlaceholderColor = headerContentColor.copy(alpha = 0.64f),
-                            unfocusedPlaceholderColor = headerContentColor.copy(alpha = 0.64f),
-                        ),
-                    )
-                }
-            }
-        }
-        item(key = "categories") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CategoryQuickFilter(
-                    label = "全部",
-                    selected = selectedCategory == null,
-                    color = MaterialTheme.colorScheme.primary,
-                    onClick = { onCategoryChange(null) },
-                    modifier = Modifier.width(62.dp),
-                )
-                ElementCategory.entries
-                    .filter { it != ElementCategory.UNKNOWN }
-                    .forEach { category ->
-                    CategoryQuickFilter(
-                        label = category.shortLabel,
-                        selected = selectedCategory == category,
-                        color = category.color,
-                        onClick = { onCategoryChange(category) },
-                        modifier = Modifier.width(62.dp),
-                    )
-                }
-            }
-        }
-        item(key = "tool-shortcuts") {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                item {
-                    FilterChip(
-                        selected = false,
-                        onClick = onOpenIsotopes,
-                        label = { Text("同位素") },
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = false,
-                        onClick = onOpenReferenceTables,
-                        label = { Text("实用图表") },
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = false,
-                        onClick = onOpenReactions,
-                        label = { Text("反应与词典") },
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = sortField != null,
-                        onClick = { sortExpanded = true },
-                        label = {
-                            Text(
-                                sortField?.shortName?.let { "排序：$it" } ?: "元素排序",
-                            )
-                        },
-                    )
-                    DropdownMenu(
-                        expanded = sortExpanded,
-                        onDismissRequest = { sortExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("恢复原子序数顺序") },
-                            onClick = {
-                                onSortFieldChange(null)
-                                sortExpanded = false
-                            },
-                        )
-                        ElementSortField.entries.forEach { field ->
-                            DropdownMenuItem(
-                                text = { Text(field.displayName) },
-                                onClick = {
-                                    onSortFieldChange(field)
-                                    sortExpanded = false
-                                },
                             )
                         }
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    searchExpanded = !searchExpanded
+                                    if (!searchExpanded) {
+                                        focusManager.clearFocus()
+                                        onQueryChange("")
+                                    }
+                                },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    if (searchExpanded) {
+                                        Icons.Default.Close
+                                    } else {
+                                        Icons.Default.Search
+                                    },
+                                    contentDescription = if (searchExpanded) "收起搜索" else "搜索元素",
+                                    tint = headerContentColor,
+                                )
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { toolsMenuExpanded = true },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        contentDescription = "更多化学工具",
+                                        tint = headerContentColor,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = toolsMenuExpanded,
+                                    onDismissRequest = { toolsMenuExpanded = false },
+                                ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("元素分类 · ${selectedCategory?.displayName ?: "全部"}")
+                                    },
+                                    onClick = {
+                                        picker = TablePicker.CATEGORY
+                                        toolsMenuExpanded = false
+                                    },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("排序 · ${sortField?.displayName ?: "原子序数"} · ${if (sortAscending) "升序" else "降序"}")
+                                    },
+                                    onClick = {
+                                        picker = TablePicker.SORT
+                                        toolsMenuExpanded = false
+                                    },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("单元格数据 · ${cellMetric.displayName}") },
+                                    onClick = {
+                                        picker = TablePicker.METRIC
+                                        toolsMenuExpanded = false
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("周期表形式 · ${tableForm.displayName}") },
+                                    onClick = {
+                                        picker = TablePicker.FORM
+                                        toolsMenuExpanded = false
+                                    },
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("同位素搜索") },
+                                    onClick = { toolsMenuExpanded = false; onOpenIsotopes() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("实用图表") },
+                                    onClick = { toolsMenuExpanded = false; onOpenReferenceTables() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("反应与术语词典") },
+                                    onClick = { toolsMenuExpanded = false; onOpenReactions() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("设置") },
+                                    onClick = { toolsMenuExpanded = false; onOpenSettings() },
+                                )
+                                }
+                            }
+                        }
+                    }
+                    if (searchExpanded) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 5.dp)
+                                .heightIn(min = 48.dp),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            placeholder = {
                                 Text(
-                                    if (sortAscending) "方向：从低到高" else "方向：从高到低",
+                                    "搜索名称、符号或序号",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = MaterialTheme.typography.bodyMedium.fontSize,
                                 )
                             },
-                            onClick = { onSortDirectionChange(!sortAscending) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            },
+                            trailingIcon = if (query.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { onQueryChange("") }) {
+                                        Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                                    }
+                                }
+                            } else null,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { focusManager.clearFocus() },
+                            ),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            ),
                         )
                     }
-                }
             }
         }
         if (dataWarning != null) {
@@ -467,152 +421,34 @@ fun PeriodicTableScreen(
             }
 
             showGrid && filteredElements.size == 118 -> item(key = "periodic-grid") {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            "周期表",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                AdvancedPeriodicTable(
+                    elements = filteredElements,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(
+                            min = if (formLayout == PeriodicTableForm.LIST) {
+                                (filteredElements.size.coerceAtLeast(1) * 88)
+                                    .coerceIn(320, 720)
+                                    .dp
+                            } else {
+                                580.dp
+                            },
                         )
-                        TextButton(onClick = { controlsCollapsed = !controlsCollapsed }) {
-                            Icon(
-                                if (controlsCollapsed) {
-                                    Icons.Default.GridView
-                                } else {
-                                    Icons.Default.Tune
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (controlsCollapsed) "布局" else "收起")
-                        }
-                        TextButton(onClick = { sortExpanded = true }) {
-                            Icon(
-                                Icons.Default.Tune,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(sortField?.shortName ?: "排序", maxLines = 1)
-                            DropdownMenu(
-                                expanded = sortExpanded,
-                                onDismissRequest = { sortExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("恢复原子序数顺序") },
-                                    onClick = {
-                                        onSortFieldChange(null)
-                                        sortExpanded = false
-                                    },
-                                )
-                                ElementSortField.entries.forEach { field ->
-                                    DropdownMenuItem(
-                                        text = { Text(field.displayName) },
-                                        onClick = {
-                                            onSortFieldChange(field)
-                                            sortExpanded = false
-                                        },
-                                    )
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (sortAscending) {
-                                                "方向：从低到高"
-                                            } else {
-                                                "方向：从高到低"
-                                            },
-                                        )
-                                    },
-                                    onClick = { onSortDirectionChange(!sortAscending) },
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { metricMenuExpanded = true },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Tune,
-                                contentDescription = "切换元素显示属性",
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = metricMenuExpanded,
-                            onDismissRequest = { metricMenuExpanded = false },
-                        ) {
-                            ElementCellMetric.entries.forEach { metric ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (cellMetric == metric) {
-                                                "✓ ${metric.displayName}"
-                                            } else {
-                                                metric.displayName
-                                            },
-                                        )
-                                    },
-                                    onClick = {
-                                        onPreferencesChange(
-                                            PeriodicTablePreferences(
-                                                form = tableForm,
-                                                cellMetric = metric,
-                                                lanthanidesExpanded = lanthanidesExpanded,
-                                                actinidesExpanded = actinidesExpanded,
-                                                sortField = sortField,
-                                                sortAscending = sortAscending,
-                                                zoom = tableZoom,
-                                            ),
-                                        )
-                                        metricMenuExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    AdvancedPeriodicTable(
-                        elements = filteredElements,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(
-                                min = if (formLayout == PeriodicTableForm.LIST) {
-                                    (filteredElements.size.coerceAtLeast(1) * 88)
-                                        .coerceIn(320, 720)
-                                        .dp
-                                } else {
-                                    if (controlsCollapsed) {
-                                        500.dp
-                                    } else {
-                                        620.dp
-                                    }
-                                },
-                            )
-                            .padding(horizontal = 4.dp),
-                        initialPreferences = PeriodicTablePreferences(
-                            form = tableForm,
-                            cellMetric = cellMetric,
-                            lanthanidesExpanded = lanthanidesExpanded,
-                            actinidesExpanded = actinidesExpanded,
-                            sortField = sortField,
-                            sortAscending = sortAscending,
-                            zoom = tableZoom,
-                        ),
-                        showControls = !controlsCollapsed,
-                        onPreferencesChange = onPreferencesChange,
-                        onElementClick = onElementClick,
-                        metricValue = metricResolver,
-                    )
-                }
+                        .padding(horizontal = 4.dp),
+                    initialPreferences = PeriodicTablePreferences(
+                        form = tableForm,
+                        cellMetric = cellMetric,
+                        lanthanidesExpanded = lanthanidesExpanded,
+                        actinidesExpanded = actinidesExpanded,
+                        sortField = sortField,
+                        sortAscending = sortAscending,
+                        zoom = tableZoom,
+                    ),
+                    showControls = false,
+                    onPreferencesChange = onPreferencesChange,
+                    onElementClick = onElementClick,
+                    metricValue = metricResolver,
+                )
             }
 
             else -> {
@@ -645,7 +481,121 @@ fun PeriodicTableScreen(
                 }
             }
         }
+        }
+        if (picker != TablePicker.NONE) {
+            val categories = ElementCategory.entries.filter { it != ElementCategory.UNKNOWN }
+            val sortFields = ElementSortField.entries.filter {
+                it != ElementSortField.ATOMIC_NUMBER
+            }
+            val options: List<Pair<String, Boolean>> = when (picker) {
+                TablePicker.CATEGORY -> listOf("全部" to (selectedCategory == null)) +
+                    categories.map { it.displayName to (it == selectedCategory) }
+                TablePicker.SORT -> listOf("原子序数" to (sortField == null)) +
+                    sortFields.map { it.displayName to (it == sortField) }
+                TablePicker.METRIC -> ElementCellMetric.entries.map {
+                    it.displayName to (it == cellMetric)
+                }
+                TablePicker.FORM -> PeriodicTableForm.entries.map {
+                    it.displayName to (it == tableForm)
+                }
+                TablePicker.NONE -> emptyList()
+            }
+            AlertDialog(
+                onDismissRequest = { picker = TablePicker.NONE },
+                title = {
+                    Text(
+                        when (picker) {
+                            TablePicker.CATEGORY -> "元素分类"
+                            TablePicker.SORT -> "排序方式"
+                            TablePicker.METRIC -> "单元格数据"
+                            TablePicker.FORM -> "周期表形式"
+                            TablePicker.NONE -> ""
+                        },
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 440.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        options.forEachIndexed { index, (label, selected) ->
+                            if (picker == TablePicker.CATEGORY && index == 1) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 5.dp))
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        when (picker) {
+                                            TablePicker.CATEGORY -> onCategoryChange(
+                                                if (index == 0) null else categories[index - 1],
+                                            )
+                                            TablePicker.SORT -> onSortFieldChange(
+                                                if (index == 0) null else sortFields[index - 1],
+                                            )
+                                            TablePicker.METRIC -> {
+                                                val metric = ElementCellMetric.entries[index]
+                                                onPreferencesChange(
+                                                    PeriodicTablePreferences(
+                                                        form = tableForm,
+                                                        cellMetric = metric,
+                                                        lanthanidesExpanded = lanthanidesExpanded,
+                                                        actinidesExpanded = actinidesExpanded,
+                                                        sortField = sortField,
+                                                        sortAscending = sortAscending,
+                                                        zoom = tableZoom,
+                                                    ),
+                                                )
+                                            }
+                                            TablePicker.FORM -> {
+                                                val form = PeriodicTableForm.entries[index]
+                                                onPreferencesChange(
+                                                    PeriodicTablePreferences(
+                                                        form = form,
+                                                        cellMetric = cellMetric,
+                                                        lanthanidesExpanded = lanthanidesExpanded,
+                                                        actinidesExpanded = actinidesExpanded,
+                                                        sortField = sortField,
+                                                        sortAscending = sortAscending,
+                                                        zoom = tableZoom,
+                                                    ),
+                                                )
+                                            }
+                                            TablePicker.NONE -> Unit
+                                        }
+                                        picker = TablePicker.NONE
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Text(label, modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (picker == TablePicker.SORT) {
+                            TextButton(onClick = { onSortDirectionChange(!sortAscending) }) {
+                                Text(if (sortAscending) "升序" else "降序")
+                            }
+                        }
+                        TextButton(onClick = { picker = TablePicker.NONE }) { Text("完成") }
+                    }
+                },
+            )
+        }
     }
+}
+
+private enum class TablePicker {
+    NONE,
+    CATEGORY,
+    SORT,
+    METRIC,
+    FORM,
 }
 
 @Composable

@@ -17,11 +17,19 @@ import androidx.activity.viewModels
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Calculate
@@ -1098,51 +1106,49 @@ private fun MainNavigationBar(
     selectedScreen: AppScreen,
     viewModel: AppViewModel,
 ) {
-    Column {
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+    NavigationBar(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .clip(RoundedCornerShape(22.dp)),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        tonalElevation = 0.dp,
+    ) {
+        AppNavigationItem(
+            selected = selectedScreen == AppScreen.TABLE,
+            label = "元素",
+            actionLabel = "打开周期表",
+            onClick = viewModel::openTable,
+            icon = { Icon(Icons.Default.GridView, contentDescription = null) },
         )
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-        ) {
-            AppNavigationItem(
-                selected = selectedScreen == AppScreen.TABLE,
-                label = "元素",
-                actionLabel = "打开周期表",
-                onClick = viewModel::openTable,
-                icon = { Icon(Icons.Default.GridView, contentDescription = null) },
-            )
-            AppNavigationItem(
-                selected = selectedScreen == AppScreen.CHEMISTRY,
-                label = "化学",
-                actionLabel = "打开化学物质与化学式",
-                onClick = viewModel::openChemistry,
-                icon = { Icon(Icons.Default.Science, contentDescription = null) },
-            )
-            AppNavigationItem(
-                selected = selectedScreen == AppScreen.SAVED,
-                label = "收藏",
-                actionLabel = "打开收藏与笔记",
-                onClick = viewModel::openSaved,
-                icon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
-            )
-            AppNavigationItem(
-                selected = selectedScreen == AppScreen.CALCULATOR,
-                label = "计算",
-                actionLabel = "打开摩尔质量计算",
-                onClick = viewModel::openCalculator,
-                icon = { Icon(Icons.Default.Calculate, contentDescription = null) },
-            )
-            AppNavigationItem(
-                selected = selectedScreen == AppScreen.ABOUT,
-                label = "设置",
-                actionLabel = "打开设置",
-                onClick = viewModel::openAbout,
-                icon = { Icon(Icons.Default.Info, contentDescription = null) },
-            )
-        }
+        AppNavigationItem(
+            selected = selectedScreen == AppScreen.CHEMISTRY,
+            label = "化学",
+            actionLabel = "打开化学物质与化学式",
+            onClick = viewModel::openChemistry,
+            icon = { Icon(Icons.Default.Science, contentDescription = null) },
+        )
+        AppNavigationItem(
+            selected = selectedScreen == AppScreen.SAVED,
+            label = "收藏",
+            actionLabel = "打开收藏与笔记",
+            onClick = viewModel::openSaved,
+            icon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
+        )
+        AppNavigationItem(
+            selected = selectedScreen == AppScreen.CALCULATOR,
+            label = "计算",
+            actionLabel = "打开摩尔质量计算",
+            onClick = viewModel::openCalculator,
+            icon = { Icon(Icons.Default.Calculate, contentDescription = null) },
+        )
+        AppNavigationItem(
+            selected = selectedScreen == AppScreen.ABOUT,
+            label = "设置",
+            actionLabel = "打开设置",
+            onClick = viewModel::openAbout,
+            icon = { Icon(Icons.Default.Info, contentDescription = null) },
+        )
     }
 }
 
@@ -1157,14 +1163,44 @@ private fun RowScope.AppNavigationItem(
     NavigationBarItem(
         selected = selected,
         onClick = onClick,
-        icon = icon,
         colors = NavigationBarItemDefaults.colors(
             selectedIconColor = MaterialTheme.colorScheme.primary,
             selectedTextColor = MaterialTheme.colorScheme.primary,
-            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            indicatorColor = Color.Transparent,
             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
+        icon = {
+            Box(
+                modifier = Modifier.size(52.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(y = (-2).dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else Color.Transparent,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    icon()
+                }
+                if (selected) {
+                    Spacer(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset(y = (-1).dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
+        },
         modifier = Modifier
             .weight(1f)
             .clearAndSetSemantics {
@@ -1176,13 +1212,7 @@ private fun RowScope.AppNavigationItem(
                     true
                 }
             },
-        label = {
-            Text(
-                text = label,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-        },
+        label = null,
     )
 }
 

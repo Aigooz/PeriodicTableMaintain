@@ -4,9 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TableChart
@@ -57,12 +61,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.periodictable.maintain.BuildConfig
 import io.github.periodictable.maintain.data.Element
@@ -458,10 +465,16 @@ fun AboutPrivacyScreen(
     var metricMenuExpanded by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf(false)
     }
+    var tableSettingsExpanded by rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    var toolsExpanded by rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         item {
             Row(
@@ -471,19 +484,19 @@ fun AboutPrivacyScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(38.dp)
                         .background(
                             Brush.linearGradient(
                                 listOf(Color(0xFFD6A62E), Color(0xFF8B5A12)),
                             ),
-                            RoundedCornerShape(10.dp),
+                            RoundedCornerShape(8.dp),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         "Au",
                         color = Color.White,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -495,8 +508,8 @@ fun AboutPrivacyScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "周期表外观、化学工具与更新",
-                        style = MaterialTheme.typography.labelMedium,
+                        "外观、工具与更新",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -506,8 +519,10 @@ fun AboutPrivacyScreen(
         item {
             SettingsSectionCard(
                 title = "周期表",
-                subtitle = "当前：${tableForm.displayName} · ${cellMetric.displayName}",
-                accent = Color(0xFF176B5B),
+                subtitle = "${tableForm.displayName} · ${cellMetric.displayName}",
+                accent = MaterialTheme.colorScheme.primary,
+                expanded = tableSettingsExpanded,
+                onExpandedChange = { tableSettingsExpanded = it },
             ) {
                 Text(
                     "表格形式",
@@ -516,71 +531,25 @@ fun AboutPrivacyScreen(
                 )
                 val forms = PeriodicTableForm.entries
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TableFormChoice(
-                        option = forms[0],
-                        selected = tableForm == forms[0],
-                        onClick = { onTableFormChange(forms[0]) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TableFormChoice(
-                        option = forms[1],
-                        selected = tableForm == forms[1],
-                        onClick = { onTableFormChange(forms[1]) },
-                        modifier = Modifier.weight(1f),
-                    )
+                    forms.forEach { option ->
+                        TableFormChoice(
+                            option = option,
+                            selected = tableForm == option,
+                            onClick = { onTableFormChange(option) },
+                            modifier = Modifier.width(132.dp),
+                        )
+                    }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TableFormChoice(
-                        option = forms[2],
-                        selected = tableForm == forms[2],
-                        onClick = { onTableFormChange(forms[2]) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TableFormChoice(
-                        option = forms[3],
-                        selected = tableForm == forms[3],
-                        onClick = { onTableFormChange(forms[3]) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Text(
-                    tableForm.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(
-                    "元素格顶部显示",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
                 Box {
                     OutlinedButton(
                         onClick = { metricMenuExpanded = true },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.Start,
-                        ) {
-                            Text(
-                                cellMetric.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "在元素符号上方显示所选数据",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text("元素格数据：${cellMetric.displayName}", modifier = Modifier.weight(1f))
                         Icon(
                             androidx.compose.material.icons.Icons.Default.ArrowDropDown,
                             contentDescription = "选择元素格显示内容",
@@ -592,23 +561,7 @@ fun AboutPrivacyScreen(
                     ) {
                         ElementCellMetric.entries.forEach { option ->
                             androidx.compose.material3.DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        if (option == cellMetric) {
-                                            Icon(
-                                                androidx.compose.material.icons.Icons.Default.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        } else {
-                                            Spacer(Modifier.size(17.dp))
-                                        }
-                                        Text(option.displayName)
-                                    }
-                                },
+                                text = { Text(option.displayName) },
                                 onClick = {
                                     onCellMetricChange(option)
                                     metricMenuExpanded = false
@@ -617,103 +570,49 @@ fun AboutPrivacyScreen(
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "镧系与锕系显示",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "可分别折叠，方便在窄屏上聚焦主表。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("镧系（57–71）", modifier = Modifier.weight(1f))
+                        androidx.compose.material3.Switch(
+                            checked = lanthanidesExpanded,
+                            onCheckedChange = onLanthanidesExpandedChange,
                         )
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "镧系（57–71）",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    androidx.compose.material3.Switch(
-                        checked = lanthanidesExpanded,
-                        onCheckedChange = onLanthanidesExpandedChange,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "锕系（89–103）",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    androidx.compose.material3.Switch(
-                        checked = actinidesExpanded,
-                        onCheckedChange = onActinidesExpandedChange,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("锕系（89–103）", modifier = Modifier.weight(1f))
+                        androidx.compose.material3.Switch(
+                            checked = actinidesExpanded,
+                            onCheckedChange = onActinidesExpandedChange,
+                        )
+                    }
                 }
             }
         }
         item {
             SettingsSectionCard(
                 title = "化学工具",
-                subtitle = "同位素、参考数据、反应与计算",
-                accent = Color(0xFFB8860B),
+                subtitle = "同位素 · 图表 · 反应 · 计算",
+                accent = MaterialTheme.colorScheme.secondary,
+                expanded = toolsExpanded,
+                onExpandedChange = { toolsExpanded = it },
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SettingsToolTile(
-                        label = "同位素",
-                        icon = Icons.Default.Science,
-                        onClick = onOpenIsotopes,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SettingsToolTile(
-                        label = "参考图表",
-                        icon = Icons.Default.TableChart,
-                        onClick = onOpenReferenceTables,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SettingsToolTile(
-                        label = "反应与词典",
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        onClick = onOpenReactions,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SettingsToolTile(
-                        label = "摩尔计算",
-                        icon = Icons.Default.Calculate,
-                        onClick = onOpenCalculator,
-                        modifier = Modifier.weight(1f),
-                    )
+                    SettingsToolTile("同位素搜索", Icons.Default.Science, onOpenIsotopes)
+                    SettingsToolTile("实用图表", Icons.Default.TableChart, onOpenReferenceTables)
+                    SettingsToolTile("反应与词典", Icons.AutoMirrored.Filled.MenuBook, onOpenReactions)
+                    SettingsToolTile("摩尔计算", Icons.Default.Calculate, onOpenCalculator)
                 }
             }
         }
         item {
             SettingsSectionCard(
                 title = "外观",
-                subtitle = "主题色随明暗模式自动适配",
-                accent = Color(0xFF176B5B),
+                subtitle = "主题",
+                accent = MaterialTheme.colorScheme.tertiary,
             ) {
                 androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -741,6 +640,32 @@ fun AboutPrivacyScreen(
             }
         }
         item {
+            SettingsSectionCard(
+                title = "数据与隐私",
+                subtitle = "离线数据 · 权限说明 · 本机备份",
+                accent = MaterialTheme.colorScheme.tertiary,
+            ) {
+                Text("数据默认保存在本机，可主动导出或恢复备份。")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    OutlinedButton(onClick = { showPrivacy = true }) { Text("隐私") }
+                    OutlinedButton(onClick = { showDocuments = true }) { Text("来源与许可") }
+                    Button(onClick = onExportData, enabled = !recovering) { Text("导出") }
+                    OutlinedButton(onClick = { confirmImport = true }, enabled = !recovering) {
+                        Text("导入")
+                    }
+                    OutlinedButton(
+                        onClick = { confirmRecovery = true },
+                        enabled = !recovering,
+                    ) {
+                        Text(if (recovering) "正在重置" else "重置本机数据")
+                    }
+                }
+            }
+        }
+        item {
             UpdateCard(
                 state = updateState,
                 onCheckForUpdate = onCheckForUpdate,
@@ -749,63 +674,6 @@ fun AboutPrivacyScreen(
                 onInstallUpdate = onInstallUpdate,
                 onOpenGitHub = onOpenGitHub,
             )
-        }
-        item {
-            SettingsSectionCard(
-                title = "数据与隐私",
-                subtitle = "默认离线、最小权限、可主动备份",
-                accent = Color(0xFF176B5B),
-            ) {
-                Text(
-                    "元素与参考数据随安装包离线提供。只有主动检查更新时才访问项目发布页；" +
-                        "不包含广告、数据分析或设备使用情况收集。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showPrivacy = true }) {
-                        Text("隐私说明")
-                    }
-                    OutlinedButton(onClick = { showDocuments = true }) {
-                        Text("来源与许可")
-                    }
-                }
-            }
-        }
-        item {
-            SettingsSectionCard(
-                title = "本机数据",
-                subtitle = "收藏、笔记与外观偏好",
-                accent = Color(0xFFB8860B),
-            ) {
-                Text(
-                    "备份文件可能包含私人笔记，请只保存到可信位置。重置不会删除元素与参考数据。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(onClick = onExportData, enabled = !recovering) {
-                        Text("导出备份")
-                    }
-                    OutlinedButton(
-                        onClick = { confirmImport = true },
-                        enabled = !recovering,
-                    ) {
-                        Text("导入备份")
-                    }
-                    OutlinedButton(
-                        onClick = { confirmRecovery = true },
-                        enabled = !recovering,
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (recovering) "正在重置…" else "重置本机数据")
-                    }
-                }
-            }
         }
         item {
             Text(
@@ -931,16 +799,17 @@ private fun TableFormChoice(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = if (selected) Color(0xFF176B5B) else {
+    val accent = if (selected) MaterialTheme.colorScheme.primary else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     Column(
         modifier = modifier
-            .heightIn(min = 122.dp)
+            .widthIn(min = 132.dp)
+            .heightIn(min = 94.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(
                 if (selected) {
-                    Color(0xFF176B5B).copy(alpha = 0.09f)
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerLowest
                 },
@@ -948,7 +817,7 @@ private fun TableFormChoice(
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) {
-                    Color(0xFF176B5B)
+                    MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.outlineVariant
                 },
@@ -975,14 +844,14 @@ private fun TableFormChoice(
                     androidx.compose.material.icons.Icons.Default.Check,
                     contentDescription = "当前布局",
                     modifier = Modifier.size(16.dp),
-                    tint = Color(0xFF176B5B),
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             }
         }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .height(34.dp),
         ) {
             val gap = 1.2.dp.toPx()
             val faint = accent.copy(alpha = 0.22f)
@@ -1126,64 +995,71 @@ private fun SettingsSectionCard(
     title: String,
     subtitle: String,
     accent: Color,
+    expanded: Boolean = true,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.52f),
-                RoundedCornerShape(10.dp),
-            ),
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(accent, accent.copy(alpha = 0.24f)),
-                    ),
-                ),
-        )
-        Column(
-            modifier = Modifier.padding(15.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .then(
+                    if (onExpandedChange != null) {
+                        Modifier.clickable { onExpandedChange(!expanded) }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(32.dp)
+                    .background(accent, RoundedCornerShape(2.dp)),
+            )
+            Column(
+                Modifier.weight(1f).padding(start = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .background(accent.copy(alpha = 0.14f), RoundedCornerShape(7.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(accent, CircleShape),
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            HorizontalDivider(color = accent.copy(alpha = 0.16f))
-            content()
+            if (onExpandedChange != null) {
+                Icon(
+                    Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "收起$title" else "展开$title",
+                    modifier = Modifier.graphicsLayer {
+                        rotationZ = if (expanded) 180f else 0f
+                    },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                content()
+            }
         }
     }
 }
