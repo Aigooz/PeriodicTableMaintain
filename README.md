@@ -8,14 +8,19 @@
 - 详情页包含电子层图、相态图、晶系/晶格示意、元素谱线、60 项扩展物性、NFPA 四象限、同位素、笔记与来源署名。
 - 1–104 号元素随包提供可追溯的本地样品图；105–118 号没有可核验的公开样品照片，使用明确标注的原子示意图形，不伪造实物照片。
 - 本机笔记、SQLite 收藏/笔记数据库、主题和显示方式持久化；未提交笔记会防抖写入单份草稿并在进程重启后恢复。
-- 摩尔质量计算，支持括号、方括号、水合物和原子量区间。
+- 化学计量计算台：质量/物质的量/粒子数双向换算，溶液浓度、稀释、理想气体、pH、产率、限制试剂、质量分数与 ppm。
 - “化学”离线索引：72 种常用有机/无机化学物质，可按化学式、中文名、英文名和别名检索，并从物质卡片直达摩尔质量计算。
-- 清洗后的同位素数据展示，以及普通桌面 Widget。
+- 4 种周期表视图：IUPAC 18 族表、短式表、分组长式表和列表；默认 IUPAC，可在设置中切换，镧系/锕系可折叠展开。
+- 周期表支持捏合缩放而不显示放大按钮，格子数据可在相对原子质量、电子层、电负性、密度、熔点、沸点、原子半径、共价半径和第一电离能之间切换。
+- 可按原子序数、相对原子质量、质子/电子/代表性中子数、原子半径、共价半径、电负性、液态密度、密度、布氏硬度、莫氏硬度、第一电离能、熔点、沸点和中子截面排序。
+- 清洗后的 3385 条同位素数据展示与跨元素同位素搜索，以及普通桌面 Widget。
+- 112 条按 14 类组织的教学反应样本和任意合法化学方程式配平器；配平器只核对用户给定方程的元素与电荷守恒，不推断产物、条件、机理或产率。术语词典覆盖原子分子、化学键、热力学、电化学、有机与分析化学。
+- 15 张交互式实用参考表：电负性、第一电离能、电子排布、元素发射光谱、酸碱指示剂、定性检验、溶解性矩阵、烷烃、多环芳烃、标准电极电位、标准还原半反应序、元素级中子截面（条件未区分）、普适常数、分子电偶极矩和元素密度概览；另有独立的化学术语词典。
 - 核心浏览与数据依赖本地 assets；只有用户主动检查更新时才访问固定 GitHub Releases。
 - 软件内更新支持检查版本、手动下载、完整大小/SHA-256 校验和调用 Android 系统安装器。
 - APK 随包附带 `DATA_SOURCES.md`、`THIRD_PARTY_NOTICES.md` 和 `ISOTOPE_AUDIT.md`，可在“关于与隐私”中阅读。
 
-维护版不是原 APK 的无损全功能复刻。原应用的 14 类专题表、反应计算器、术语库、94 个 locale 的语言 split 下载和 Firebase 分析没有移植。远程图片管线改为离线图片资产；原 APK 的无授权晶体动画素材没有直接复制，维护版使用按晶系和结构类型绘制的通用晶胞示意。当前在线版本检查已替换为受控的 GitHub Releases 更新流程，不会自动轮询。
+维护版不是原 APK 的无损全功能复刻。原应用的远程 locale split、Firebase 分析及其他未公开授权内容没有移植。反应库是经过追溯的常用教学子集，不是对所有有机与无机反应的穷举；应用提供通用配平器处理用户输入的合法方程式。远程图片管线改为离线图片资产；原 APK 的无授权晶体动画素材没有直接复制，维护版只对来源明确且结构原型可核验的晶胞绘制示意。
 
 ## 软件内更新
 
@@ -25,7 +30,7 @@
 - 最新 Release API：`https://api.github.com/repos/Aigooz/PeriodicTableMaintain/releases/latest`
 - Release 资产：`update.json` 与 `periodic-table-maintain-debug.apk`
 
-用户在“关于与隐私”中主动点击“检查更新”后，应用读取最新非草稿、非预发布 Release，按 `versionCode` 判断版本。下载阶段不设置人为 APK 大小上限、总下载时限、超时竞速或速度淘汰阈值；只会在网络、磁盘、校验、用户取消或系统安装器等真实失败条件下停止。APK 完整落盘后先核对资产名、精确字节数和 SHA-256，再读取 APK 本体的实际包名、`versionCode`、`versionName` 和签名证书集合；全部匹配后才交给系统安装器，由 Android 再执行一次签名和升级校验。
+用户在“关于与隐私”中主动点击“检查更新”后，应用读取最新非草稿、非预发布 Release，按 `versionCode` 判断版本。下载阶段不设置人为 APK 大小上限、总下载时限、超时竞速或速度淘汰阈值；对至少 4 MiB 且服务器支持字节范围的 APK 使用 4 路 HTTP Range 并行下载，任一并行链路真实失败时清理进度并顺序重试。只会在网络、磁盘、校验、用户取消或系统安装器等真实失败条件下停止。APK 完整落盘后先核对资产名、精确字节数和 SHA-256，再读取 APK 本体的实际包名、`versionCode`、`versionName` 和签名证书集合；全部匹配后才交给系统安装器，由 Android 再执行一次签名和升级校验。
 
 首次从 `1.0.0-debug` 升级需要手动安装一次带更新入口的 `1.1.1-debug`。从该版本起，后续同包名、同签名 Debug 测试包可在应用内更新。不同 Debug 证书仍会被 Android 拒绝覆盖安装。
 
@@ -51,7 +56,7 @@ python -B .\scripts\convert_legacy_notes.py `
 
 - Debug 包名：`io.github.periodictable.maintain.debug`
 - 源码中的发布包名：`io.github.periodictable.maintain`
-- 当前 Debug 版本：`3 / 1.1.1-debug`
+- 当前 Debug 版本：`4 / 2.0.0-debug`
 - 当前交付物是 **Debug 签名**，只用于本地评审和测试。
 - 它使用独立签名、独立包名，不能覆盖安装、升级或以原 `august.mendeleev.pro` 身份发布。
 - 若要正式发布，需要在安全环境中配置独立 release keystore，并重新做发布门禁检查；不得把 Debug 证书当正式证书。
@@ -106,16 +111,16 @@ Debug 产物静态门禁：
 ```powershell
 .\scripts\create-update-manifest.ps1 `
   -ApkPath .\dist\periodic-table-maintain-debug.apk `
-  -VersionCode 3 `
-  -VersionName 1.1.1-debug `
-  -ReleaseNotesPath .\release-notes\v1.1.1.md
+  -VersionCode 4 `
+  -VersionName 2.0.0-debug `
+  -ReleaseNotesPath .\release-notes\v2.0.0.md
 
 .\scripts\publish-github-release.ps1 `
-  -Tag v1.1.1 `
-  -VersionCode 3 `
-  -VersionName 1.1.1-debug `
+  -Tag v2.0.0 `
+  -VersionCode 4 `
+  -VersionName 2.0.0-debug `
   -ApkPath .\dist\periodic-table-maintain-debug.apk `
-  -ReleaseNotesPath .\release-notes\v1.1.1.md `
+  -ReleaseNotesPath .\release-notes\v2.0.0.md `
   -ExpectedSignerSha256 "<current-debug-certificate-sha256>"
 ```
 

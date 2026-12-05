@@ -49,8 +49,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.Role
@@ -75,13 +78,27 @@ import io.github.periodictable.maintain.ui.AppViewModelFactory
 import io.github.periodictable.maintain.ui.CompareScreen
 import io.github.periodictable.maintain.ui.ChemistryScreen
 import io.github.periodictable.maintain.ui.ElementDetailScreen
+import io.github.periodictable.maintain.ui.IsotopeSearchScreen
 import io.github.periodictable.maintain.ui.NoteEditorScreen
 import io.github.periodictable.maintain.ui.PeriodicTableScreen
 import io.github.periodictable.maintain.ui.PeriodicTableTheme
+import io.github.periodictable.maintain.ui.ReferenceTablesScreen
+import io.github.periodictable.maintain.ui.ReferenceCatalog
+import io.github.periodictable.maintain.ui.ReferenceCategory
+import io.github.periodictable.maintain.ui.ReferenceColumn
+import io.github.periodictable.maintain.ui.ReferenceRow
+import io.github.periodictable.maintain.ui.ReferenceTable
 import io.github.periodictable.maintain.ui.SavedScreen
 import io.github.periodictable.maintain.ui.MolarMassScreen
+import io.github.periodictable.maintain.ui.EnhancedMoleCalculatorScreen
+import io.github.periodictable.maintain.data.SolubilityMark
+import io.github.periodictable.maintain.ui.ReactionToolsScreen
 import io.github.periodictable.maintain.ui.ThemeMode
+import io.github.periodictable.maintain.ui.phaseZh
+import io.github.periodictable.maintain.ui.spectrumSourceZh
+import io.github.periodictable.maintain.ui.translateChemistryNote
 import io.github.periodictable.maintain.widget.WidgetContract
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -136,6 +153,11 @@ class MainActivity : ComponentActivity() {
                         AppScreen.DETAIL -> viewModel.openDetailOrigin()
                         AppScreen.NOTES -> viewModel.backToDetail()
                         AppScreen.COMPARE -> viewModel.finishCompare()
+                        AppScreen.CALCULATOR -> viewModel.backFromCalculator()
+                        AppScreen.ISOTOPES,
+                        AppScreen.REFERENCE_TABLES,
+                        AppScreen.REACTIONS,
+                        -> viewModel.backFromTool()
                         else -> viewModel.openTable()
                     }
                 }
@@ -339,6 +361,33 @@ private fun MaintainApp(
         }
         return
     }
+    val needsSupplementaryData = when (state.screen) {
+        AppScreen.TABLE ->
+            state.sortField != null ||
+                state.cellMetric in setOf(
+                    io.github.periodictable.maintain.ui.ElementCellMetric.ATOMIC_RADIUS,
+                    io.github.periodictable.maintain.ui.ElementCellMetric.COVALENT_RADIUS,
+                    io.github.periodictable.maintain.ui.ElementCellMetric.FIRST_IONIZATION,
+                    io.github.periodictable.maintain.ui.ElementCellMetric.DENSITY,
+                )
+        AppScreen.SAVED,
+        AppScreen.NOTES,
+        AppScreen.ABOUT -> false
+        AppScreen.DETAIL,
+        AppScreen.COMPARE,
+        AppScreen.CHEMISTRY,
+        AppScreen.CALCULATOR,
+        AppScreen.ISOTOPES,
+        AppScreen.REFERENCE_TABLES,
+        AppScreen.REACTIONS -> true
+    }
+    LaunchedEffect(state.elements.isNotEmpty(), needsSupplementaryData) {
+        if (state.elements.isNotEmpty() && needsSupplementaryData) {
+            withFrameNanos { }
+            delay(80)
+            viewModel.ensureSupplementaryData()
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.notice) {
         val notice = state.notice ?: return@LaunchedEffect
@@ -374,6 +423,9 @@ private fun MaintainApp(
                     .padding(padding)
                     .consumeWindowInsets(padding)
                     .imePadding()
+                    .graphicsLayer {
+                        alpha = if (state.loading) 0f else 1f
+                    }
                     .semantics { paneTitle = state.screen.accessibilityTitle() },
             ) {
                 when (state.screen) {
@@ -386,9 +438,12 @@ private fun MaintainApp(
                                 element = element,
                                 isotopes = viewModel.currentIsotopes(element),
                                 properties = state.elementProperties[element.atomicNumber],
+                                propertySources = state.elementPropertySources,
                                 extendedProperties =
                                     state.elementExtendedProperties[element.atomicNumber],
                                 isFavorite = element.atomicNumber in state.favorites,
+                                relatedCompounds = state.compounds,
+                                allElements = state.elements,
                                 note = viewModel.noteFor(element),
                                 noteLoading = viewModel.isNoteLoading(element),
                                 noteError = if (state.noteLoadFailed) state.noteError else null,
@@ -401,6 +456,7 @@ private fun MaintainApp(
                                     viewModel.addToCompare(element)
                                     viewModel.openCompare()
                                 },
+                                onCalculateFormula = viewModel::openCalculatorForFormula,
                             )
                         }
                     }
@@ -456,17 +512,47 @@ private fun MaintainApp(
                         onOpenCalculator = viewModel::openCalculator,
                         onBack = viewModel::openTable,
                     )
-                    AppScreen.CALCULATOR -> MolarMassScreen(
+                    AppScreen.CALCULATOR -> EnhancedMoleCalculatorScreen(
                         formula = state.formula,
                         result = state.molarMassResult,
                         error = state.formulaError,
                         onFormulaChange = viewModel::setFormula,
                         onCalculate = viewModel::calculateMolarMass,
-                        onBack = viewModel::openTable,
+                        onBack = viewModel::backFromCalculator,
                     )
+                    AppScreen.ISOTOPES -> IsotopeSearchScreen(
+                        elements = state.elements,
+                        isotopesByElement = state.isotopes,
+                        onBack = viewModel::backFromTool,
+                        onIsotopeClick = { _, element ->
+                            viewModel.openElement(element, origin = AppScreen.ISOTOPES)
+                        },
+                    )
+                    AppScreen.REFERENCE_TABLES -> ReferenceTablesScreen(
+                        catalog = referenceCatalog(state),
+                        onBack = viewModel::backFromTool,
+                    )
+                    AppScreen.REACTIONS -> {
+                        ReactionToolsScreen(
+                            data = state.chemistryReferences,
+                            onBack = viewModel::backFromTool,
+                        )
+                    }
                     AppScreen.ABOUT -> AboutPrivacyScreen(
                         themeMode = state.themeMode,
                         onThemeModeChange = viewModel::setThemeMode,
+                        tableForm = state.tableForm,
+                        onTableFormChange = viewModel::setTableForm,
+                        cellMetric = state.cellMetric,
+                        onCellMetricChange = viewModel::setCellMetric,
+                        lanthanidesExpanded = state.lanthanidesExpanded,
+                        actinidesExpanded = state.actinidesExpanded,
+                        onLanthanidesExpandedChange = viewModel::setLanthanidesExpanded,
+                        onActinidesExpandedChange = viewModel::setActinidesExpanded,
+                        onOpenIsotopes = viewModel::openIsotopes,
+                        onOpenReferenceTables = viewModel::openReferenceTables,
+                        onOpenReactions = viewModel::openReactions,
+                        onOpenCalculator = viewModel::openCalculator,
                         updateState = state.update,
                         onCheckForUpdate = viewModel::checkForUpdates,
                         onDownloadUpdate = viewModel::downloadUpdate,
@@ -484,14 +570,7 @@ private fun MaintainApp(
                         onBack = viewModel::openTable,
                     )
                     AppScreen.TABLE -> PeriodicTableScreen(
-                        elements = state.elements.filter { element ->
-                            (state.category == null || element.category == state.category) &&
-                                (state.query.isBlank() ||
-                                    element.atomicNumber.toString() == state.query.trim() ||
-                                    element.symbol.contains(state.query.trim(), ignoreCase = true) ||
-                                    element.nameZh.contains(state.query.trim(), ignoreCase = true) ||
-                                    element.nameEn.contains(state.query.trim(), ignoreCase = true))
-                        },
+                        elements = state.elements,
                         query = state.query,
                         selectedCategory = state.category,
                         favorites = state.favorites,
@@ -502,6 +581,44 @@ private fun MaintainApp(
                         dataWarning = state.dataWarning,
                         preferGrid = state.preferGrid,
                         onViewModeChange = viewModel::setPreferGrid,
+                        tableForm = state.tableForm,
+                        cellMetric = state.cellMetric,
+                        elementProperties = state.elementProperties,
+                        elementExtendedProperties = state.elementExtendedProperties,
+                        sortField = state.sortField,
+                        sortAscending = state.sortAscending,
+                        lanthanidesExpanded = state.lanthanidesExpanded,
+                        actinidesExpanded = state.actinidesExpanded,
+                        tableZoom = state.tableZoom,
+                        onPreferencesChange = { preferences ->
+                            if (state.tableForm != preferences.form) {
+                                viewModel.setTableForm(preferences.form)
+                            }
+                            if (state.cellMetric != preferences.cellMetric) {
+                                viewModel.setCellMetric(preferences.cellMetric)
+                            }
+                            if (state.lanthanidesExpanded != preferences.lanthanidesExpanded) {
+                                viewModel.setLanthanidesExpanded(preferences.lanthanidesExpanded)
+                            }
+                            if (state.actinidesExpanded != preferences.actinidesExpanded) {
+                                viewModel.setActinidesExpanded(preferences.actinidesExpanded)
+                            }
+                            if (state.sortField != preferences.sortField) {
+                                viewModel.setSortField(preferences.sortField)
+                            }
+                            if (state.sortAscending != preferences.sortAscending) {
+                                viewModel.setSortAscending(preferences.sortAscending)
+                            }
+                            if (state.tableZoom != preferences.zoom) {
+                                viewModel.previewTableZoom(preferences.zoom)
+                            }
+                        },
+                        onSortFieldChange = viewModel::setSortField,
+                        onSortDirectionChange = viewModel::setSortAscending,
+                        onOpenIsotopes = viewModel::openIsotopes,
+                        onOpenReferenceTables = viewModel::openReferenceTables,
+                        onOpenReactions = viewModel::openReactions,
+                        onOpenSettings = viewModel::openAbout,
                         listState = tableListState,
                         gridScrollState = tableGridScrollState,
                     )
@@ -518,6 +635,450 @@ private fun AppScreen.hasMainNavigation(): Boolean =
         this == AppScreen.CALCULATOR ||
         this == AppScreen.ABOUT
 
+internal fun referenceCatalog(
+    state: io.github.periodictable.maintain.ui.MaintainState,
+): ReferenceCatalog {
+    val data = state.chemistryReferences
+    val categories = listOf(
+        ReferenceCategory("physical", "物理化学", "电导率、电离能、电负性、偶极矩与常数", androidx.compose.ui.graphics.Color(0xFF176B5B)),
+        ReferenceCategory("spectra", "光谱", "电子层与元素发射光谱", androidx.compose.ui.graphics.Color(0xFFB55A22)),
+        ReferenceCategory("solubility", "溶解性", "常见离子在水中的溶解性矩阵", androidx.compose.ui.graphics.Color(0xFF42629B)),
+        ReferenceCategory("organic", "有机化学", "烷烃、多环芳烃与典型性质", androidx.compose.ui.graphics.Color(0xFF77539B)),
+        ReferenceCategory("analytical", "分析化学", "酸碱指示剂与定性检验", androidx.compose.ui.graphics.Color(0xFF9A4D63)),
+        ReferenceCategory("electrochemistry", "电化学", "标准电极电位与还原电对", androidx.compose.ui.graphics.Color(0xFF377681)),
+    )
+
+    val tables = buildList {
+        add(
+            ReferenceTable(
+                id = "molecular-dipoles",
+                categoryId = "physical",
+                title = "分子电偶极矩",
+                description = "常见分子的气相实验或计算偶极矩；1 D = 3.335641×10⁻³⁰ C·m。",
+                columns = listOf(
+                    ReferenceColumn("formula", "分子式", 0.72f),
+                    ReferenceColumn("name", "名称", 1.45f),
+                    ReferenceColumn("dipole", "偶极矩 D", 0.82f, numeric = true),
+                    ReferenceColumn("si", "10⁻³⁰ C·m", 1.02f, numeric = true),
+                    ReferenceColumn("method", "类型", 0.66f),
+                ),
+                rows = state.molecularDipoles.molecules.map { molecule ->
+                    ReferenceRow(
+                        id = molecule.id,
+                        header = molecule.nameZh,
+                        cells = listOf(
+                            molecule.formula,
+                            molecule.nameZh,
+                            "%.3f".format(java.util.Locale.ROOT, molecule.dipoleDebye),
+                            "%.3f".format(
+                                java.util.Locale.ROOT,
+                                molecule.dipoleCoulombMetre / 1e-30,
+                            ),
+                            molecule.method.displayName,
+                        ),
+                        detail = listOf(
+                            phaseZh(molecule.phase),
+                            translateChemistryNote(molecule.note),
+                        )
+                            .filter { it.isNotBlank() }
+                            .joinToString("；"),
+                    )
+                },
+                tags = listOf("偶极矩", "极性", "分子"),
+                sourceLabel = "NIST 计算化学比较和基准数据库（CCCBDB）标准参考数据库 101，" +
+                    "2022-05 第 22 版；数值为离线教学摘录",
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "electronegativity",
+                categoryId = "physical",
+                title = "元素电负性",
+                description = "按 Pauling 标度展示当前离线元素数据。",
+                columns = listOf(
+                    ReferenceColumn("element", "元素", 1.2f),
+                    ReferenceColumn("value", "电负性", 0.8f, numeric = true),
+                    ReferenceColumn("mass", "相对原子质量", 1.0f, numeric = true),
+                ),
+                rows = state.elements
+                    .filter { it.electronegativity.isNotBlank() }
+                    .map {
+                        ReferenceRow(
+                            id = it.atomicNumber.toString(),
+                            header = "${it.atomicNumber} ${it.symbol} · ${it.nameZh}",
+                            cells = listOf(it.electronegativity, it.atomicMassDisplay),
+                        )
+                    },
+                tags = listOf("电负性", "周期趋势"),
+                sourceLabel = "应用内已审核元素性质快照",
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "density-overview",
+                categoryId = "physical",
+                title = "元素密度概览",
+                description = "按元素汇总来源数据中明确给出的密度值，便于比较标准状态与特殊状态。",
+                columns = listOf(
+                    ReferenceColumn("element", "元素", 1.2f),
+                    ReferenceColumn("density", "密度", 1.0f, numeric = true),
+                    ReferenceColumn("state", "标准状态", 0.9f),
+                ),
+                rows = state.elements
+                    .filter { it.density.isNotBlank() }
+                    .map {
+                        ReferenceRow(
+                            id = it.atomicNumber.toString(),
+                            header = "${it.atomicNumber} ${it.symbol} · ${it.nameZh}",
+                            cells = listOf(it.density, it.standardStateZh),
+                        )
+                    },
+                tags = listOf("密度", "物性", "元素比较"),
+                sourceLabel = "应用内已审核元素性质快照",
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "ionization",
+                categoryId = "physical",
+                title = "第一电离能",
+                description = "元素基态原子的第一电离能，单位 eV。",
+                columns = listOf(
+                    ReferenceColumn("element", "元素", 1.2f),
+                    ReferenceColumn("energy", "第一电离能 eV", 0.9f, numeric = true),
+                    ReferenceColumn("system", "晶系", 1.3f),
+                ),
+                rows = state.elementProperties.values
+                    .mapNotNull { property ->
+                        val element = state.elements.firstOrNull {
+                            it.atomicNumber == property.atomicNumber
+                        } ?: return@mapNotNull null
+                        property.firstIonizationEv?.let { value ->
+                            ReferenceRow(
+                                id = property.atomicNumber.toString(),
+                                header = "${element.symbol} · ${element.nameZh}",
+                                cells = listOf(
+                                    "%.4f".format(java.util.Locale.ROOT, value),
+                                    property.crystalSystem.ifBlank { "—" },
+                                ),
+                            )
+                        }
+                    },
+                tags = listOf("电离能", "电子结构"),
+                sourceLabel = "应用内元素性质数据",
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "electron-configuration",
+                categoryId = "spectra",
+                title = "电子层排布",
+                description = "查看各元素的电子层分布与轨道组态。",
+                columns = listOf(
+                    ReferenceColumn("element", "元素", 1.2f),
+                    ReferenceColumn("shells", "各层电子数", 1.3f, numeric = true),
+                    ReferenceColumn("orbitals", "轨道组态", 2.2f),
+                    ReferenceColumn("block", "区块", 0.65f),
+                ),
+                rows = state.elements.map {
+                    ReferenceRow(
+                        id = it.atomicNumber.toString(),
+                        header = "${it.atomicNumber} ${it.symbol} · ${it.nameZh}",
+                        cells = listOf(
+                            it.electronShells.joinToString(" · "),
+                            io.github.periodictable.maintain.data.ElectronConfiguration
+                                .displayConfiguration(it.electronConfiguration),
+                            it.blockDisplay,
+                        ),
+                    )
+                },
+                tags = listOf("电子排布", "电子层"),
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "emission-spectrum",
+                categoryId = "spectra",
+                title = "元素发射光谱",
+                description = "仅列出有可追溯谱线数据的元素。",
+                columns = listOf(
+                    ReferenceColumn("element", "元素", 1.2f),
+                    ReferenceColumn("lines", "主要谱线 nm", 2.0f),
+                    ReferenceColumn("source", "来源", 1.0f),
+                ),
+                rows = state.elementExtendedProperties.values.mapNotNull { property ->
+                    val element = state.elements.firstOrNull {
+                        it.atomicNumber == property.atomicNumber
+                    } ?: return@mapNotNull null
+                    property.emissionLinesNm.takeIf { it.isNotEmpty() }?.let { lines ->
+                        ReferenceRow(
+                            id = property.atomicNumber.toString(),
+                            header = "${element.symbol} · ${element.nameZh}",
+                            cells = listOf(
+                                lines.joinToString(" / ") { "%.1f".format(java.util.Locale.ROOT, it) },
+                                property.emissionSpectrumSource
+                                    .ifBlank { "—" }
+                                    .let(::spectrumSourceZh),
+                            ),
+                        )
+                    }
+                },
+                tags = listOf("发射光谱", "谱线"),
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "constants",
+                categoryId = "physical",
+                title = "普适常数",
+                description = "化学计算常用物理常数。",
+                columns = listOf(
+                    ReferenceColumn("name", "名称", 1.3f),
+                    ReferenceColumn("symbol", "符号", 0.55f),
+                    ReferenceColumn("value", "数值", 1.0f, numeric = true),
+                    ReferenceColumn("unit", "单位", 0.9f),
+                ),
+                rows = data.constants.map {
+                    ReferenceRow(
+                        id = it.symbol.lowercase(),
+                        header = it.nameZh,
+                        cells = listOf(it.symbol, it.value.toString(), it.unit),
+                        detail = it.note,
+                    )
+                },
+                tags = listOf("常数", "计算"),
+                sourceLabel = "应用内化学参考数据",
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "neutron-cross-section",
+                categoryId = "physical",
+                title = "原子核中子截面",
+                description = "元素级来源报告标量，单位靶恩（b）；能量、靶核素与反应道条件未区分。",
+                columns = listOf(
+                    ReferenceColumn("element", "元素", 1.2f),
+                    ReferenceColumn("sigma", "截面 / b", 0.9f, numeric = true),
+                    ReferenceColumn("note", "说明", 1.6f),
+                ),
+                rows = state.elements.mapNotNull { element ->
+                    val crossSection = state.elementExtendedProperties[element.atomicNumber]
+                        ?.neutronCrossSectionBarns
+                        ?: return@mapNotNull null
+                    ReferenceRow(
+                        id = element.atomicNumber.toString(),
+                        header = "${element.symbol} · ${element.nameZh}",
+                        cells = listOf(
+                            "%.6g".format(java.util.Locale.ROOT, crossSection),
+                            "来源报告值；条件未区分",
+                        ),
+                    )
+                },
+                tags = listOf("中子截面", "核化学", "核工程"),
+                sourceLabel = "应用内元素扩展性质快照；来源未限定能量与反应道，不推断热中子、吸收或散射语义",
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "electrode-potential",
+                categoryId = "electrochemistry",
+                title = "标准电极电位",
+                description = "标准还原半反应按 E° 从高到低排列。",
+                columns = listOf(
+                    ReferenceColumn("reaction", "半反应", 2.2f),
+                    ReferenceColumn("potential", "E° / V", 0.8f, numeric = true),
+                ),
+                rows = data.electrochemicalSeries.map {
+                    ReferenceRow(
+                        id = it.id,
+                        header = it.halfReaction,
+                        cells = listOf("%.4f".format(java.util.Locale.ROOT, it.eStandardV)),
+                        detail = it.note,
+                    )
+                },
+                tags = listOf("标准电极电位", "氧化还原"),
+                sourceLabel = "应用内化学参考数据",
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "activity-series",
+                categoryId = "electrochemistry",
+                title = "标准还原半反应序",
+                description = "按标准还原电位 E° 排序的氧化还原电对，包含金属、非金属与难溶盐电对。",
+                columns = listOf(
+                    ReferenceColumn("rank", "次序", 0.55f, numeric = true),
+                    ReferenceColumn("half", "还原半反应", 2.0f),
+                    ReferenceColumn("potential", "E° / V", 0.8f, numeric = true),
+                ),
+                rows = data.electrochemicalSeries.mapIndexed { index, entry ->
+                    ReferenceRow(entry.id, (index + 1).toString(), listOf(entry.halfReaction, entry.eStandardV.toString()))
+                },
+                tags = listOf("标准电位", "氧化还原", "电化学序"),
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "indicators",
+                categoryId = "analytical",
+                title = "常见酸碱指示剂",
+                description = "变色区间与酸式、碱式颜色。",
+                columns = listOf(
+                    ReferenceColumn("name", "指示剂", 1.2f),
+                    ReferenceColumn("range", "pH 区间", 0.8f, numeric = true),
+                    ReferenceColumn("acid", "酸式色", 0.7f),
+                    ReferenceColumn("base", "碱式色", 0.7f),
+                ),
+                rows = data.indicators.map {
+                    ReferenceRow(
+                        id = it.nameEn,
+                        header = it.nameZh,
+                        cells = listOf(
+                            "%.1f–%.1f".format(java.util.Locale.ROOT, it.phMin, it.phMax),
+                            it.acidColor,
+                            it.baseColor,
+                        ),
+                        detail = it.note,
+                    )
+                },
+                tags = listOf("指示剂", "pH", "滴定"),
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "qualitative",
+                categoryId = "analytical",
+                title = "定性反应与检验",
+                description = "目标物种、试剂、观察现象与方程。",
+                columns = listOf(
+                    ReferenceColumn("target", "目标", 1.0f),
+                    ReferenceColumn("reagent", "试剂", 1.0f),
+                    ReferenceColumn("observation", "现象", 1.5f),
+                    ReferenceColumn("equation", "方程", 1.8f),
+                ),
+                rows = data.qualitativeReactions.map {
+                    ReferenceRow(
+                        id = it.id,
+                        header = it.target,
+                        cells = listOf(it.target, it.reagent, it.observation, it.equation),
+                        detail = listOf(it.targetType, it.note)
+                            .filter(String::isNotBlank)
+                            .joinToString("；"),
+                    )
+                },
+                tags = listOf("定性分析", "检验"),
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "solubility-matrix",
+                categoryId = "solubility",
+                title = "溶解性矩阵",
+                description = "16 种阳离子 × 10 种阴离子的水溶液溶解性。",
+                columns = listOf(
+                    ReferenceColumn("cation", "阳离子", 0.8f),
+                    ReferenceColumn("anion", "阴离子", 0.8f),
+                    ReferenceColumn("result", "结果", 0.7f),
+                    ReferenceColumn("note", "说明", 1.5f),
+                ),
+                rows = if (data.solubilityRules.isComplete) {
+                    data.solubilityRules.cells.map {
+                        ReferenceRow(
+                            id = "${it.cation}-${it.anion}",
+                            header = "${it.cation} / ${it.anion}",
+                            cells = listOf(it.cation, it.anion, it.result.displayName, it.note),
+                        )
+                    }
+                } else {
+                    listOf(
+                        ReferenceRow(
+                            "solubility-unavailable",
+                            "溶解性矩阵",
+                            listOf("—", "—", SolubilityMark.NONE.displayName, "离线数据未通过完整性检查"),
+                        ),
+                    )
+                },
+                tags = listOf("溶解性", "离子", "沉淀"),
+                sourceLabel = data.solubilityRules.generationNote.ifBlank { "应用内化学参考数据" },
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "alkanes",
+                categoryId = "organic",
+                title = "烷烃性质",
+                description = "直链烷烃的相对分子质量与相变温度。",
+                columns = listOf(
+                    ReferenceColumn("formula", "分子式", 0.7f),
+                    ReferenceColumn("mass", "M / g·mol⁻¹", 0.9f, numeric = true),
+                    ReferenceColumn("bp", "沸点 °C", 0.8f, numeric = true),
+                    ReferenceColumn("mp", "熔点 °C", 0.8f, numeric = true),
+                ),
+                rows = data.alkanes.map {
+                    ReferenceRow(
+                        id = it.formula,
+                        header = it.nameZh,
+                        cells = listOf(
+                            it.formula,
+                            "%.3f".format(java.util.Locale.ROOT, it.molarMass),
+                            "%.2f".format(java.util.Locale.ROOT, it.boilingPointC),
+                            "%.2f".format(java.util.Locale.ROOT, it.meltingPointC),
+                        ),
+                    )
+                },
+                tags = listOf("烷烃", "有机化学"),
+            ),
+        )
+        add(
+            ReferenceTable(
+                id = "pah",
+                categoryId = "organic",
+                title = "多环芳烃",
+                description = "常见多环芳烃的环数、摩尔质量与相变温度。",
+                columns = listOf(
+                    ReferenceColumn("formula", "分子式", 0.7f),
+                    ReferenceColumn("rings", "环数", 0.55f, numeric = true),
+                    ReferenceColumn("mass", "M / g·mol⁻¹", 0.9f, numeric = true),
+                    ReferenceColumn("mp", "熔点 °C", 0.8f, numeric = true),
+                ),
+                rows = data.polycyclicAromatics.map {
+                    ReferenceRow(
+                        id = it.formula,
+                        header = it.nameZh,
+                        cells = listOf(
+                            it.formula,
+                            it.ringCount.toString(),
+                            "%.3f".format(java.util.Locale.ROOT, it.molarMass),
+                            "%.2f".format(java.util.Locale.ROOT, it.meltingPointC),
+                        ),
+                        detail = it.note,
+                    )
+                },
+                tags = listOf("多环芳烃", "PAH"),
+            ),
+        )
+    }
+    return ReferenceCatalog(
+        categories = categories,
+        tables = tables.filter { it.rows.isNotEmpty() },
+        lastUpdatedLabel = "离线科学数据 · 内容随版本更新",
+        solubilityMatrix = if (data.solubilityRules.isComplete) {
+            io.github.periodictable.maintain.ui.SolubilityUiMatrix(
+                cations = data.solubilityRules.cations.map { it.symbol },
+                anions = data.solubilityRules.anions.map { it.symbol },
+                marks = data.solubilityRules.cells.associate {
+                    (it.cation to it.anion) to it.result.marker
+                },
+                notes = data.solubilityRules.cells
+                    .filter { it.note.isNotBlank() }
+                    .associate { (it.cation to it.anion) to it.note },
+            )
+        } else {
+            null
+        },
+    )
+}
+
 private fun AppScreen.accessibilityTitle(): String = when (this) {
     AppScreen.TABLE -> "元素周期表"
     AppScreen.DETAIL -> "元素详情"
@@ -526,7 +1087,10 @@ private fun AppScreen.accessibilityTitle(): String = when (this) {
     AppScreen.SAVED -> "收藏与笔记"
     AppScreen.CHEMISTRY -> "化学物质与化学式"
     AppScreen.CALCULATOR -> "摩尔质量计算"
-    AppScreen.ABOUT -> "关于与隐私"
+    AppScreen.ISOTOPES -> "同位素搜索"
+    AppScreen.REFERENCE_TABLES -> "化学实用图表"
+    AppScreen.REACTIONS -> "化学反应与术语"
+    AppScreen.ABOUT -> "设置、更新与隐私"
 }
 
 @Composable
@@ -573,8 +1137,8 @@ private fun MainNavigationBar(
             )
             AppNavigationItem(
                 selected = selectedScreen == AppScreen.ABOUT,
-                label = "关于",
-                actionLabel = "打开关于与隐私",
+                label = "设置",
+                actionLabel = "打开设置",
                 onClick = viewModel::openAbout,
                 icon = { Icon(Icons.Default.Info, contentDescription = null) },
             )

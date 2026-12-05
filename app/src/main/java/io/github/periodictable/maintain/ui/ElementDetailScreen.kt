@@ -4,6 +4,7 @@ package io.github.periodictable.maintain.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -78,11 +80,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.periodictable.maintain.data.CompoundReference
 import io.github.periodictable.maintain.data.Element
 import io.github.periodictable.maintain.data.ElementExtendedProperties
 import io.github.periodictable.maintain.data.ElementImage
 import io.github.periodictable.maintain.data.ElementImageRepository
 import io.github.periodictable.maintain.data.ElementProperties
+import io.github.periodictable.maintain.data.ElementPropertySource
 import io.github.periodictable.maintain.data.Isotope
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -98,8 +102,11 @@ fun ElementDetailScreen(
     element: Element,
     isotopes: List<Isotope>,
     properties: ElementProperties?,
+    propertySources: Map<String, ElementPropertySource> = emptyMap(),
     extendedProperties: ElementExtendedProperties? = null,
     isFavorite: Boolean,
+    relatedCompounds: List<CompoundReference> = emptyList(),
+    allElements: List<Element> = emptyList(),
     note: String,
     noteLoading: Boolean = false,
     noteError: String? = null,
@@ -108,11 +115,12 @@ fun ElementDetailScreen(
     onEditNote: () -> Unit,
     onRetryNoteLoad: () -> Unit = {},
     onCompare: () -> Unit,
+    onCalculateFormula: (String) -> Unit = {},
     backLabel: String = "返回周期表",
 ) {
     val context = LocalContext.current
     val largeText = usesLargeTextLayout(LocalDensity.current.fontScale)
-    val image = remember(element.atomicNumber) {
+    val image: ElementImage? = remember(element.atomicNumber) {
         ElementImageRepository.load(context).byElement[element.atomicNumber]
     }
     val neutronCount = representativeNeutronCount(element.atomicMass, element.atomicNumber)
@@ -213,6 +221,22 @@ fun ElementDetailScreen(
                 ElectronSection(element, neutronCount)
             }
             item {
+                ElementInsightSection(
+                    element = element,
+                    allElements = allElements,
+                    properties = properties,
+                    extended = extendedProperties,
+                )
+            }
+            item {
+                RelatedCompoundsSection(
+                    element = element,
+                    compounds = relatedCompounds,
+                    elements = allElements,
+                    onCalculateFormula = onCalculateFormula,
+                )
+            }
+            item {
                 OverviewSection(element, properties, extendedProperties)
             }
             item {
@@ -259,7 +283,13 @@ fun ElementDetailScreen(
                 )
             }
             item {
-                SourceSection(element, properties, extendedProperties, image)
+                SourceSection(
+                    element = element,
+                    properties = properties,
+                    propertySources = propertySources,
+                    extendedProperties = extendedProperties,
+                    image = image,
+                )
             }
             item {
                 FlowRow(
@@ -404,14 +434,14 @@ private fun ElementImageDialog(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    image.title,
+                    imageTitleZh(image.title),
                     color = Color.White.copy(alpha = 0.84f),
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${image.attribution} · ${image.license}",
+                    "${imageAttributionZh(image.attribution)} · ${imageLicenseZh(image.license)}",
                     color = Color.White.copy(alpha = 0.62f),
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 2,
@@ -436,11 +466,12 @@ private fun ElementHero(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (largeText) 320.dp else 232.dp)
+            .revealOnEntry(delayMillis = 20, travelPx = 18f)
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFF0B1015))
             .semantics(mergeDescendants = true) {
                 contentDescription =
-                    "${element.nameZh}，${element.nameEn}，原子序数 ${element.atomicNumber}，" +
+                    "${element.nameZh}，原子序数 ${element.atomicNumber}，" +
                     "相对原子质量 ${element.atomicMassDisplay}，${element.category.displayName}"
             },
     ) {
@@ -462,6 +493,17 @@ private fun ElementHero(
                     ),
                 ),
         )
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.18f), Color.Transparent),
+                    center = Offset(size.width * 0.78f, size.height * 0.22f),
+                    radius = size.minDimension * 0.56f,
+                ),
+                radius = size.minDimension * 0.56f,
+                center = Offset(size.width * 0.78f, size.height * 0.22f),
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -554,13 +596,6 @@ private fun ElementHero(
                         )
                     }
                 }
-                Text(
-                    element.nameEn,
-                    color = Color.White.copy(alpha = 0.88f),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
                 Spacer(Modifier.height(10.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -617,7 +652,7 @@ private fun ElectronSection(element: Element, neutronCount: Int?) {
     DetailSection(
         index = "01",
         title = "电子层结构",
-        subtitle = "按电子排布计算的 K–Q 层电子分布",
+        subtitle = "玻尔式简化电子层示意，不代表真实电子轨道或概率云",
         accent = Color(0xFF7C5CFC),
         icon = Icons.Default.Science,
     ) {
@@ -633,16 +668,27 @@ private fun ElectronSection(element: Element, neutronCount: Int?) {
         ) {
             shellNames.forEachIndexed { index, shellName ->
                 val count = element.electronShells.getOrNull(index) ?: return@forEachIndexed
+                val shellColor = electronShellColor(index)
                 Surface(
-                    color = Color(0xFF7C5CFC).copy(alpha = 0.1f),
+                    color = shellColor.copy(alpha = 0.12f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     shape = RoundedCornerShape(6.dp),
                 ) {
-                    Text(
-                        "$shellName 层  $count",
+                    Row(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(shellColor, androidx.compose.foundation.shape.CircleShape),
+                        )
+                        Text(
+                            "$shellName 层  $count",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
         }
@@ -699,7 +745,7 @@ private fun OverviewSection(
     extendedProperties: ElementExtendedProperties?,
 ) {
     DetailSection(
-        index = "02",
+        index = "04",
         title = "元素概览",
         subtitle = "名称、发现信息与标准状态",
         accent = element.category.color,
@@ -709,19 +755,24 @@ private fun OverviewSection(
         PropertyList(
             rows = listOf(
                 "中文名" to element.nameZh,
-                "英文名" to element.nameEn,
-                "其他名称" to alternativeNames.joinToString(" · "),
+                "其他名称" to alternativeNames.joinToString(" · ", transform = ::alternativeNameZh),
                 "拉丁名" to extendedProperties?.latinName.orEmpty()
                     .ifBlank { properties?.latinName.orEmpty() },
                 "发现年份" to element.discoveryYear,
-                "发现者" to extendedProperties?.discoverer.orEmpty()
-                    .ifBlank { properties?.discoveredBy.orEmpty() },
+                "发现者" to discovererZh(
+                    extendedProperties?.discoverer.orEmpty()
+                        .ifBlank { properties?.discoveredBy.orEmpty() },
+                ),
                 "CAS 号" to extendedProperties?.casNumber.orEmpty()
                     .ifBlank { properties?.casNumber.orEmpty() },
-                "外观" to extendedProperties?.appearance.orEmpty()
-                    .ifBlank { properties?.appearance.orEmpty() },
-                "颜色" to extendedProperties?.color.orEmpty()
-                    .ifBlank { properties?.color.orEmpty() },
+                "外观" to appearanceZh(
+                    extendedProperties?.appearance.orEmpty()
+                        .ifBlank { properties?.appearance.orEmpty() },
+                ),
+                "颜色" to colorZh(
+                    extendedProperties?.color.orEmpty()
+                        .ifBlank { properties?.color.orEmpty() },
+                ),
                 "标准状态" to element.standardStateZh,
                 "元素分类" to element.category.displayName,
                 "周期 / 族" to "${element.period} 周期 · ${element.groupDisplay}",
@@ -748,7 +799,7 @@ private fun PropertiesSection(
     extendedProperties: ElementExtendedProperties?,
 ) {
     DetailSection(
-        index = "03",
+        index = "05",
         title = "基础物性",
         subtitle = "温度同时换算为摄氏与华氏温标",
         accent = Color(0xFF18A999),
@@ -759,8 +810,8 @@ private fun PropertiesSection(
                 "原子序数" to element.atomicNumber.toString(),
                 "相对原子质量" to element.atomicMassDisplay,
                 "密度" to element.density,
-                "液态密度" to extendedProperties?.liquidDensity.orEmpty(),
-                "气体分子形态" to extendedProperties?.gasPhase.orEmpty(),
+                "液态密度" to liquidDensityZh(extendedProperties?.liquidDensity.orEmpty()),
+                "气体分子形态" to gasPhaseZh(extendedProperties?.gasPhase.orEmpty()),
                 "熔点" to temperatureWithCelsius(element.meltingPoint),
                 "沸点" to temperatureWithCelsius(element.boilingPoint),
             ),
@@ -781,7 +832,7 @@ private fun ThermodynamicSection(
     extendedProperties: ElementExtendedProperties?,
 ) {
     DetailSection(
-        index = "04",
+        index = "06",
         title = "热力学与相态",
         subtitle = "标准状态及热学性质",
         accent = Color(0xFFF39C12),
@@ -816,7 +867,9 @@ private fun ThermodynamicSection(
                 "比热容" to properties?.specificHeat.orEmpty(),
                 "摩尔热容" to properties?.molarHeatCapacity.orEmpty(),
                 "热膨胀系数" to properties?.thermalExpansion.orEmpty(),
-                "热导率" to properties?.thermalConductivity.orEmpty(),
+                "热导率" to thermalConductivityZh(
+                    properties?.thermalConductivity.orEmpty(),
+                ),
                 "临界温度" to kelvinWithCelsius(extendedProperties?.criticalTemperature),
                 "临界压力" to pressureText(extendedProperties?.criticalPressure),
             ),
@@ -832,7 +885,7 @@ private fun AtomicSection(
     extendedProperties: ElementExtendedProperties?,
 ) {
     DetailSection(
-        index = "05",
+        index = "07",
         title = "原子与化学性质",
         subtitle = "电子排布、氧化态与原子尺度",
         accent = Color(0xFFE85D75),
@@ -846,7 +899,7 @@ private fun AtomicSection(
                 "电子亲和能" to properties?.electronAffinityEv?.let { "${formatDecimal(it)} eV" }.orEmpty(),
                 "原子半径" to radiusText(
                     properties?.atomicRadiusPm,
-                    properties?.atomicRadiusType.orEmpty(),
+                    atomicRadiusTypeZh(properties?.atomicRadiusType.orEmpty()),
                 ),
                 "计算半径" to properties?.calculatedRadiusPm?.let { "$it pm" }.orEmpty(),
                 "共价半径" to properties?.covalentRadiusPm?.let { "$it pm" }.orEmpty(),
@@ -859,7 +912,7 @@ private fun AtomicSection(
 @Composable
 private fun CrystalSection(element: Element, properties: ElementProperties?, neutronCount: Int?) {
     DetailSection(
-        index = "06",
+        index = "08",
         title = "晶体与晶格",
         subtitle = "晶系、空间群与晶胞示意",
         accent = Color(0xFF2A9D8F),
@@ -871,29 +924,31 @@ private fun CrystalSection(element: Element, properties: ElementProperties?, neu
             standardState = element.standardState,
             accent = Color(0xFF2A9D8F),
         )
-        val nonSolidReference = element.standardState.equals("Gas", ignoreCase = true) ||
-            element.standardState.equals("Liquid", ignoreCase = true) ||
-            element.standardState.startsWith("Expected to be a Gas", ignoreCase = true) ||
-            element.standardState.startsWith("Expected to be a Liquid", ignoreCase = true)
+        val phase = phaseKind(element.standardState)
+        val nonSolidReference = phase == PhaseKind.GAS || phase == PhaseKind.LIQUID
         if (nonSolidReference && properties?.crystalSystem?.isNotBlank() == true) {
             NoteLine(
                 "该元素在标准状态下为${element.standardStateZh}；下方晶格为来源明确给出的" +
-                    "低温柔态参考结构，不代表常温标准状态。",
+                    "低温参考结构，不代表常温标准状态。",
             )
         }
         PropertyList(
             rows = listOf(
-                "晶系" to properties?.crystalSystem.orEmpty(),
-                "结构类型" to properties?.structureType.orEmpty(),
-                "空间群" to properties?.spaceGroup.orEmpty(),
+                "晶系" to crystalSystemZh(properties?.crystalSystem.orEmpty()),
+                "结构类型" to structureTypeZh(properties?.structureType.orEmpty()),
+                "空间群" to spaceGroupZh(properties?.spaceGroup.orEmpty()),
                 "空间群编号" to properties?.spaceGroupNumber?.toString().orEmpty(),
                 "晶格参数" to properties?.latticeParameters.orEmpty(),
                 "轴比" to properties?.axisRatio.orEmpty(),
-                "Debye 温度" to properties?.debyeTemperature.orEmpty(),
+                "德拜温度" to properties?.debyeTemperature.orEmpty(),
             ),
         )
         if (properties?.structureNote?.isNotBlank() == true) {
-            NoteLine(properties.structureNote)
+            Text(
+                text = structureNoteZh(properties.structureNote),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Text(
             "晶胞图是按晶系绘制的结构示意，不表示真实原子坐标、键长或晶胞尺寸。",
@@ -920,7 +975,7 @@ private fun SpectrumSection(
         .ifBlank { properties?.spectrumSource.orEmpty() }
     val note = extendedProperties?.emissionSpectrumNote.orEmpty()
     DetailSection(
-        index = "07",
+        index = "09",
         title = "发射光谱",
         subtitle = "按本地谱线数据绘制的可见光区参考",
         accent = Color(0xFF8E5CF7),
@@ -939,10 +994,10 @@ private fun SpectrumSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (source.isNotBlank()) {
-                NoteLine("谱线来源：$source")
+                NoteLine("谱线来源：${spectrumSourceZh(source)}")
             }
             if (note.isNotBlank()) {
-                NoteLine(note)
+                NoteLine(spectrumNoteZh(note))
             }
         }
     }
@@ -954,7 +1009,7 @@ private fun ElectromagneticSection(
     extendedProperties: ElementExtendedProperties?,
 ) {
     DetailSection(
-        index = "08",
+        index = "10",
         title = "电磁性质",
         subtitle = "磁性、导电性与超导信息",
         accent = Color(0xFF277DA1),
@@ -962,18 +1017,28 @@ private fun ElectromagneticSection(
     ) {
         PropertyList(
             rows = listOf(
-                "磁性类型" to extendedProperties?.magneticOrdering.orEmpty()
-                    .ifBlank { properties?.magneticOrdering.orEmpty() },
+                "磁性类型" to magneticOrderingZh(
+                    extendedProperties?.magneticOrdering.orEmpty()
+                        .ifBlank { properties?.magneticOrdering.orEmpty() },
+                ),
                 "基态原子磁矩" to properties?.groundStateMagneticMomentBm
                     ?.let { "${formatDecimal(it)} μB" }
                     .orEmpty(),
-                "体积磁化率" to extendedProperties?.magneticSusceptibilityVolume.orEmpty(),
-                "质量磁化率" to extendedProperties?.magneticSusceptibilityMass.orEmpty(),
-                "摩尔磁化率" to extendedProperties?.magneticSusceptibilityMolar.orEmpty(),
+                "体积磁化率" to magneticSusceptibilityZh(
+                    extendedProperties?.magneticSusceptibilityVolume.orEmpty(),
+                ),
+                "质量磁化率" to magneticSusceptibilityZh(
+                    extendedProperties?.magneticSusceptibilityMass.orEmpty(),
+                ),
+                "摩尔磁化率" to magneticSusceptibilityZh(
+                    extendedProperties?.magneticSusceptibilityMolar.orEmpty(),
+                ),
                 "居里点" to kelvinWithCelsius(extendedProperties?.curiePoint),
                 "奈尔点" to kelvinWithCelsius(extendedProperties?.neelPoint),
-                "导电类型" to extendedProperties?.electricalType.orEmpty()
-                    .ifBlank { properties?.electricalType.orEmpty() },
+                "导电类型" to electricalTypeZh(
+                    extendedProperties?.electricalType.orEmpty()
+                        .ifBlank { properties?.electricalType.orEmpty() },
+                ),
                 "电导率" to extendedProperties?.electricalConductivity
                     ?.let { "${formatDecimal(it)} S/m" }
                     .orEmpty()
@@ -995,7 +1060,7 @@ private fun ElectromagneticSection(
 @Composable
 private fun MaterialPropertiesSection(extendedProperties: ElementExtendedProperties?) {
     DetailSection(
-        index = "09",
+        index = "11",
         title = "材料与力学性质",
         subtitle = "硬度、弹性与工程参考值",
         accent = Color(0xFF8B6B32),
@@ -1031,10 +1096,10 @@ private fun MaterialPropertiesSection(extendedProperties: ElementExtendedPropert
                 "折射率" to extendedProperties?.refractiveIndex
                     ?.let(::formatDecimal)
                     .orEmpty(),
-                "参考价格" to extendedProperties?.costPer100g.orEmpty()
+                "参考价格" to costZh(extendedProperties?.costPer100g.orEmpty())
                     .ifBlank {
                         extendedProperties?.pricePerKgUsd
-                            ?.let { "${formatDecimal(it)} USD/kg" }
+                            ?.let { "${formatDecimal(it)} 美元/kg" }
                             .orEmpty()
                     },
             ),
@@ -1050,7 +1115,7 @@ private fun ReactivitySection(
     extendedProperties: ElementExtendedProperties?,
 ) {
     DetailSection(
-        index = "10",
+        index = "12",
         title = "电化学与反应性",
         subtitle = "氧化态、离子电荷与电极电位",
         accent = Color(0xFFD7653A),
@@ -1114,7 +1179,7 @@ private fun NuclearAndSafetySection(
     extendedProperties: ElementExtendedProperties?,
 ) {
     DetailSection(
-        index = "11",
+        index = "13",
         title = "核性质与安全信息",
         subtitle = "半衰期、燃烧危害与 NFPA 标识",
         accent = Color(0xFFA4443F),
@@ -1128,9 +1193,9 @@ private fun NuclearAndSafetySection(
                     extendedProperties.radioactive -> "是"
                     else -> "否"
                 },
-                "代表性半衰期" to extendedProperties?.halfLife.orEmpty(),
+                "代表性半衰期" to halfLifeZh(extendedProperties?.halfLife.orEmpty()),
                 "中子截面" to extendedProperties?.neutronCrossSectionBarns
-                    ?.let { "${formatDecimal(it)} barn" }
+                    ?.let { "${formatDecimal(it)} ${neutronCrossSectionUnitZh()}" }
                     .orEmpty(),
                 "自燃点" to kelvinWithCelsius(extendedProperties?.autoignitionPoint),
                 "闪点" to kelvinWithCelsius(extendedProperties?.flashPoint),
@@ -1220,7 +1285,7 @@ private fun NfpaTile(
 @Composable
 private fun PrevalenceSection(extendedProperties: ElementExtendedProperties?) {
     DetailSection(
-        index = "12",
+        index = "15",
         title = "环境丰度",
         subtitle = "宇宙、太阳、地壳、海洋、陨石与人体中的含量",
         accent = Color(0xFF34785B),
@@ -1228,12 +1293,12 @@ private fun PrevalenceSection(extendedProperties: ElementExtendedProperties?) {
     ) {
         PropertyList(
             rows = listOf(
-                "宇宙" to extendedProperties?.universeAbundance.orEmpty(),
-                "太阳" to extendedProperties?.solarAbundance.orEmpty(),
-                "地壳" to extendedProperties?.crustAbundance.orEmpty(),
-                "海洋" to extendedProperties?.oceanAbundance.orEmpty(),
-                "陨石" to extendedProperties?.meteoriteAbundance.orEmpty(),
-                "人体" to extendedProperties?.humanAbundance.orEmpty(),
+                "宇宙" to abundanceZh(extendedProperties?.universeAbundance.orEmpty()),
+                "太阳" to abundanceZh(extendedProperties?.solarAbundance.orEmpty()),
+                "地壳" to abundanceZh(extendedProperties?.crustAbundance.orEmpty()),
+                "海洋" to abundanceZh(extendedProperties?.oceanAbundance.orEmpty()),
+                "陨石" to abundanceZh(extendedProperties?.meteoriteAbundance.orEmpty()),
+                "人体" to abundanceZh(extendedProperties?.humanAbundance.orEmpty()),
             ),
         )
         NoteLine("丰度单位以来源字段为准；零值表示上游记录为零或低于其报告精度。")
@@ -1250,7 +1315,7 @@ private fun NotesSection(
     onRetry: () -> Unit,
 ) {
     DetailSection(
-        index = "14",
+        index = "18",
         title = "我的笔记",
         subtitle = "仅保存在当前设备",
         accent = MaterialTheme.colorScheme.primary,
@@ -1299,7 +1364,7 @@ private fun NotesSection(
 private fun IsotopeSection(isotopes: List<Isotope>) {
     var showAll by rememberSaveable { mutableStateOf(false) }
     DetailSection(
-        index = "13",
+        index = "14",
         title = "同位素",
         subtitle = "已清洗、可追溯的核素记录",
         accent = Color(0xFF4F6BED),
@@ -1397,40 +1462,52 @@ private fun IsotopeRow(isotope: Isotope) {
 private fun SourceSection(
     element: Element,
     properties: ElementProperties?,
+    propertySources: Map<String, ElementPropertySource>,
     extendedProperties: ElementExtendedProperties?,
     image: ElementImage?,
 ) {
     var showImageAttribution by rememberSaveable { mutableStateOf(false) }
     DetailSection(
-        index = "15",
+        index = "17",
         title = "数据与图片署名",
         subtitle = "离线数据边界与来源",
         accent = MaterialTheme.colorScheme.secondary,
         icon = Icons.Default.Info,
     ) {
-        Text("基础数据：${element.source}", style = MaterialTheme.typography.bodySmall)
+        Text(
+            "基础数据：${propertySourceNameZh(element.source)}",
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (!properties?.sourceIds.isNullOrEmpty()) {
             Text(
-                "补充数据：${properties!!.sourceIds.joinToString(" · ")}",
+                "补充数据：${properties!!.sourceIds.joinToString(" · ") { sourceId ->
+                    propertySourceNameZh(
+                        id = sourceId,
+                        fallbackTitle = propertySources[sourceId]?.title.orEmpty(),
+                    )
+                }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (!extendedProperties?.sourceIds.isNullOrEmpty()) {
             Text(
-                "材料、核与丰度数据：${extendedProperties.sourceIds.joinToString(" · ")}",
+                "材料、核与丰度数据：${extendedProperties.sourceIds.joinToString(" · ") { sourceId ->
+                    propertySourceNameZh(sourceId)
+                }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (image?.hasSampleImage == true) {
-            Text("元素图像：${image.title}", style = MaterialTheme.typography.bodySmall)
+            Text("元素图像：${imageTitleZh(image.title)}", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { showImageAttribution = !showImageAttribution }) {
                 Text(if (showImageAttribution) "收起图片署名" else "查看图片署名与许可")
             }
             if (showImageAttribution) {
                 Text(
-                    "${image.attribution}\n${image.sourceUrl}\n许可：${image.license}",
+                    "${imageAttributionZh(image.attribution)}\n${image.sourceUrl}\n" +
+                        "许可：${imageLicenseZh(image.license)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1438,7 +1515,8 @@ private fun SourceSection(
         } else if (image != null) {
             Text("样品照片：暂无公开样品照片。", style = MaterialTheme.typography.bodySmall)
             Text(
-                "图像署名记录：${image.attribution}\n${image.sourceUrl}\n许可：${image.license}",
+                "图像署名记录：${imageAttributionZh(image.attribution)}\n${image.sourceUrl}\n" +
+                    "许可：${imageLicenseZh(image.license)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1448,17 +1526,18 @@ private fun SourceSection(
 }
 
 @Composable
-private fun DetailSection(
+internal fun DetailSection(
     index: String,
     title: String,
     subtitle: String,
     accent: Color,
     icon: ImageVector,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .revealOnEntry(travelPx = 10f)
             .background(MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(accent))
@@ -1583,7 +1662,7 @@ private fun radiusText(value: Int?, type: String): String = when {
 private fun String.withScale(scale: String): String = when {
     isBlank() -> ""
     scale.isBlank() -> this
-    else -> "$this · $scale"
+    else -> "$this · ${electronegativityScaleZh(scale)}"
 }
 
 internal fun representativeNeutronCount(atomicMass: String, atomicNumber: Int): Int? {
@@ -1623,6 +1702,47 @@ internal fun temperatureWithCelsius(value: String): String {
     return "${formatTemperature(kelvin)} K · ${formatTemperature(celsius)} °C · " +
         "${formatTemperature(fahrenheit)} °F"
 }
+
+internal fun gasPhaseZh(value: String): String = when (value.trim().lowercase()) {
+    "" -> ""
+    "diatomic" -> "双原子分子"
+    "monoatomic" -> "单原子"
+    else -> value
+}
+
+internal fun thermalConductivityZh(value: String): String =
+    value.replace(
+        "(source scalar; graphite is strongly anisotropic)",
+        "（来源标量值；石墨具有显著各向异性）",
+    )
+
+internal fun halfLifeZh(value: String): String {
+    if (value.isBlank()) return value
+    val units = listOf(
+        "milliseconds" to "毫秒",
+        "seconds" to "秒",
+        "minutes" to "分钟",
+        "hours" to "小时",
+        "days" to "天",
+        "years" to "年",
+    )
+    var translated = value
+    units.forEach { (source, target) ->
+        translated = translated.replace(source, target, ignoreCase = true)
+    }
+    return translated
+}
+
+internal fun abundanceZh(value: String): String = value
+    .replace(Regex("""\s*(%)\s+by\s+mass""", RegexOption.IGNORE_CASE), "（质量分数）$1")
+    .replace(Regex("""\s*(%)\s+by\s+volume""", RegexOption.IGNORE_CASE), "（体积分数）$1")
+    .replace(Regex("""\s*(%)\s+by\s+atoms""", RegexOption.IGNORE_CASE), "（原子分数）$1")
+
+internal fun magneticSusceptibilityZh(value: String): String = value
+    .replace(
+        Regex("""\s*\(dimensionless SI volume susceptibility\)""", RegexOption.IGNORE_CASE),
+        "（无量纲，SI 体积磁化率）",
+    )
 
 private fun formatTemperature(value: Double): String =
     BigDecimal.valueOf(value)

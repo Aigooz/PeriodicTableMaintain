@@ -508,17 +508,15 @@ function Invoke-VerifyRelease {
     $targetSdkValue = if ($boundParameters.ContainsKey("ExpectedTargetSdk")) { $ExpectedTargetSdk } else { 36 }
     $versionCodeValue = if ($boundParameters.ContainsKey("ExpectedVersionCode")) {
         $ExpectedVersionCode
-    } elseif ($modeValue -eq "Release") {
-        3
     } else {
-        3
+        4
     }
     $versionNameValue = if ($boundParameters.ContainsKey("ExpectedVersionName")) {
         $ExpectedVersionName
     } elseif ($modeValue -eq "Release") {
-        "1.1.1"
+        "2.0.0"
     } else {
-        "1.1.1-debug"
+        "2.0.0-debug"
     }
     $packageValue = if (-not [string]::IsNullOrWhiteSpace($ExpectedPackage)) {
         $ExpectedPackage

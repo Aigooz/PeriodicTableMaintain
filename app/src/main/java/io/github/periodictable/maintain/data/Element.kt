@@ -86,6 +86,9 @@ data class Element(
             "gas" -> "气态"
             "liquid" -> "液态"
             "solid" -> "固态"
+            "expected to be a gas" -> "预计为气态"
+            "expected to be a liquid" -> "预计为液态"
+            "expected to be a solid" -> "预计为固态"
             else -> standardState.ifBlank { "暂无可靠数据" }
         }
 

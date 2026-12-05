@@ -425,11 +425,6 @@ private fun CompoundCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        compound.nameEn,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
                         compound.kind.displayName,
                         style = MaterialTheme.typography.labelMedium,
                         color = accent,
