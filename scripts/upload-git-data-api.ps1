@@ -38,6 +38,7 @@ try {
         }
         [pscustomobject]@{
             Mode = $match.Groups["mode"].Value
+            Sha = $match.Groups["sha"].Value
             Path = $match.Groups["path"].Value
         }
     }
@@ -48,10 +49,34 @@ try {
         if (-not (Test-Path -LiteralPath $localPath -PathType Leaf)) {
             throw "Missing worktree file: $($file.Path)"
         }
+        $git = [System.Diagnostics.ProcessStartInfo]::new("git")
+        $git.WorkingDirectory = $using:root
+        $git.UseShellExecute = $false
+        $git.RedirectStandardOutput = $true
+        $git.RedirectStandardError = $true
+        $null = $git.ArgumentList.Add("cat-file")
+        $null = $git.ArgumentList.Add("blob")
+        $null = $git.ArgumentList.Add($file.Sha)
+        $process = [System.Diagnostics.Process]::new()
+        $process.StartInfo = $git
+        if (-not $process.Start()) {
+            throw "Could not read Git blob for $($file.Path)."
+        }
+        $content = [System.IO.MemoryStream]::new()
+        $process.StandardOutput.BaseStream.CopyTo($content)
+        $errorText = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $exitCode = $process.ExitCode
+        $process.Dispose()
+        if ($exitCode -ne 0) {
+            $content.Dispose()
+            throw "Could not read Git blob for $($file.Path): $errorText"
+        }
+        $blobBytes = $content.ToArray()
+        $content.Dispose()
+
         $body = @{
-            content = [Convert]::ToBase64String(
-                [System.IO.File]::ReadAllBytes($localPath)
-            )
+            content = [Convert]::ToBase64String($blobBytes)
             encoding = "base64"
         } | ConvertTo-Json -Compress
         $uri = "$using:apiRoot/git/blobs"
