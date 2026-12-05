@@ -2,6 +2,7 @@
 
 package io.github.periodictable.maintain.ui
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,14 +13,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,6 +58,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,10 +70,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -74,6 +86,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -126,185 +139,266 @@ fun ElementDetailScreen(
         addAll(extendedProperties?.predictionFlags.orEmpty())
     }.distinct()
     var showImageViewer by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val heroCollapseOffsetPx = with(density) {
+        ((if (largeText) 372.dp else 316.dp) - 64.dp).toPx()
+    }
+    val chromeProgress by remember(listState, heroCollapseOffsetPx) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / heroCollapseOffsetPx)
+                    .coerceIn(0f, 1f)
+            }
+        }
+    }
+    val topBarColor = Color(0xFF0D1116).copy(alpha = 0.42f + 0.54f * chromeProgress)
+    val topBarScrimAlpha = 0.28f - 0.18f * chromeProgress
+    val view = LocalView.current
+    val composeStatusBarInsetPx = with(density) {
+        WindowInsets.statusBars.getTop(this)
+    }
+    val platformStatusBarInsetPx = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        ?.top
+        ?: 0
+    val statusBarInsetPx = maxOf(composeStatusBarInsetPx, platformStatusBarInsetPx)
+    val statusBarInset = with(density) { statusBarInsetPx.toDp() }
+    val navigationBottom = with(density) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
+    }
+    val restoreLightStatusIcons = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    DisposableEffect(view, restoreLightStatusIcons) {
+        val window = (view.context as? android.app.Activity)?.window
+        if (window != null) {
+            window.statusBarColor = Color.Transparent.toArgb()
+            androidx.core.view.WindowCompat.getInsetsController(window, view)
+                .isAppearanceLightStatusBars = false
+            onDispose {
+                androidx.core.view.WindowCompat.getInsetsController(window, view)
+                    .isAppearanceLightStatusBars = restoreLightStatusIcons
+            }
+        } else {
+            onDispose { }
+        }
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .offset(y = -statusBarInset),
+    ) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            topBar = {
-            TopAppBar(
-                title = {
-                    if (largeText) {
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { padding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(bottom = 32.dp + navigationBottom),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                item {
+                    ElementHero(
+                        element = element,
+                        image = image,
+                        neutronCount = neutronCount,
+                        onViewImage = if (image?.hasSampleImage == true) {
+                            { showImageViewer = true }
+                        } else {
+                            null
+                        },
+                        statusBarInset = statusBarInset,
+                    )
+                }
+                if (predictionFlags.isNotEmpty()) {
+                    item {
+                        PredictionNotice(
+                            predictionFlags,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+                item {
+                    ElectronSection(element, neutronCount)
+                }
+                item {
+                    ElementInsightSection(
+                        element = element,
+                        allElements = allElements,
+                        properties = properties,
+                        extended = extendedProperties,
+                    )
+                }
+                item {
+                    RelatedCompoundsSection(
+                        element = element,
+                        compounds = relatedCompounds,
+                        elements = allElements,
+                        onCalculateFormula = onCalculateFormula,
+                    )
+                }
+                item {
+                    OverviewSection(element, properties, extendedProperties)
+                }
+                item {
+                    PropertiesSection(element, extendedProperties)
+                }
+                item {
+                    ThermodynamicSection(element, properties, extendedProperties)
+                }
+                item {
+                    AtomicSection(element, properties, extendedProperties)
+                }
+                item {
+                    CrystalSection(element, properties, neutronCount)
+                }
+                item {
+                    SpectrumSection(element, properties, extendedProperties)
+                }
+                item {
+                    ElectromagneticSection(properties, extendedProperties)
+                }
+                item {
+                    MaterialPropertiesSection(extendedProperties)
+                }
+                item {
+                    ReactivitySection(element, properties, extendedProperties)
+                }
+                item {
+                    NuclearAndSafetySection(element, extendedProperties)
+                }
+                item {
+                    PrevalenceSection(extendedProperties)
+                }
+                item {
+                    IsotopeSection(isotopes)
+                }
+                item {
+                    NotesSection(
+                        element = element,
+                        note = note,
+                        loading = noteLoading,
+                        error = noteError,
+                        onEdit = onEditNote,
+                        onRetry = onRetryNoteLoad,
+                    )
+                }
+                item {
+                    SourceSection(
+                        element = element,
+                        properties = properties,
+                        propertySources = propertySources,
+                        extendedProperties = extendedProperties,
+                        image = image,
+                    )
+                }
+                item {
+                    FlowRow(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(onClick = onCompare) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.CompareArrows,
+                                contentDescription = null,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("加入对比")
+                        }
+                        OutlinedButton(onClick = onBack) {
+                            Text(backLabel)
+                        }
+                    }
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(statusBarInset + 78.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Black.copy(alpha = topBarScrimAlpha + 0.16f),
+                            0.52f to Color.Black.copy(alpha = topBarScrimAlpha),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
+        TopAppBar(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .background(Color.Black.copy(alpha = 0.18f * chromeProgress)),
+            windowInsets = WindowInsets(0, statusBarInsetPx, 0, 0),
+            title = {
+                if (largeText) {
+                    Text(
+                        "${element.nameZh} · ${element.symbol}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Column {
                         Text(
-                            "${element.nameZh} · ${element.symbol}",
+                            "元素详情",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.semantics { heading() },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                    } else {
-                        Column {
-                            Text(
-                                "元素详情",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.semantics { heading() },
-                            )
-                            Text(
-                                "${element.nameZh} · ${element.symbol}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onCompare) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.CompareArrows,
-                            contentDescription = "将${element.nameZh}加入对比",
+                        Text(
+                            "${element.nameZh} · ${element.symbol}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.72f),
                         )
                     }
-                    IconButton(onClick = onToggleFavorite) {
-                        Icon(
-                            if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
-                            contentDescription = if (isFavorite) {
-                                "取消收藏 ${element.nameZh}"
-                            } else {
-                                "收藏 ${element.nameZh}"
-                            },
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
-            )
+                }
             },
-        ) { padding ->
-            LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                ElementHero(
-                    element = element,
-                    image = image,
-                    neutronCount = neutronCount,
-                    onViewImage = if (image?.hasSampleImage == true) {
-                        { showImageViewer = true }
-                    } else {
-                        null
-                    },
-                )
-            }
-            if (predictionFlags.isNotEmpty()) {
-                item {
-                    PredictionNotice(
-                        predictionFlags,
-                        modifier = Modifier.padding(horizontal = 12.dp),
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = Color.White,
                     )
                 }
-            }
-            item {
-                ElectronSection(element, neutronCount)
-            }
-            item {
-                ElementInsightSection(
-                    element = element,
-                    allElements = allElements,
-                    properties = properties,
-                    extended = extendedProperties,
-                )
-            }
-            item {
-                RelatedCompoundsSection(
-                    element = element,
-                    compounds = relatedCompounds,
-                    elements = allElements,
-                    onCalculateFormula = onCalculateFormula,
-                )
-            }
-            item {
-                OverviewSection(element, properties, extendedProperties)
-            }
-            item {
-                PropertiesSection(element, extendedProperties)
-            }
-            item {
-                ThermodynamicSection(element, properties, extendedProperties)
-            }
-            item {
-                AtomicSection(element, properties, extendedProperties)
-            }
-            item {
-                CrystalSection(element, properties, neutronCount)
-            }
-            item {
-                SpectrumSection(element, properties, extendedProperties)
-            }
-            item {
-                ElectromagneticSection(properties, extendedProperties)
-            }
-            item {
-                MaterialPropertiesSection(extendedProperties)
-            }
-            item {
-                ReactivitySection(element, properties, extendedProperties)
-            }
-            item {
-                NuclearAndSafetySection(element, extendedProperties)
-            }
-            item {
-                PrevalenceSection(extendedProperties)
-            }
-            item {
-                IsotopeSection(isotopes)
-            }
-            item {
-                NotesSection(
-                    element = element,
-                    note = note,
-                    loading = noteLoading,
-                    error = noteError,
-                    onEdit = onEditNote,
-                    onRetry = onRetryNoteLoad,
-                )
-            }
-            item {
-                SourceSection(
-                    element = element,
-                    properties = properties,
-                    propertySources = propertySources,
-                    extendedProperties = extendedProperties,
-                    image = image,
-                )
-            }
-            item {
-                FlowRow(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(onClick = onCompare) {
-                        Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("加入对比")
-                    }
-                    OutlinedButton(onClick = onBack) {
-                        Text(backLabel)
-                    }
+            },
+            actions = {
+                IconButton(onClick = onCompare) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.CompareArrows,
+                        contentDescription = "将${element.nameZh}加入对比",
+                        tint = Color.White,
+                    )
                 }
-            }
-            }
-        }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                        contentDescription = if (isFavorite) {
+                            "取消收藏 ${element.nameZh}"
+                        } else {
+                            "收藏 ${element.nameZh}"
+                        },
+                        tint = Color.White,
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = topBarColor,
+                scrolledContainerColor = topBarColor,
+                titleContentColor = Color.White,
+                navigationIconContentColor = Color.White,
+                actionIconContentColor = Color.White,
+            ),
+        )
         if (showImageViewer && image?.hasSampleImage == true) {
             ElementImageDialog(
                 element = element,
@@ -323,39 +417,34 @@ private fun PredictionNotice(
     val labels = predictionFlags
         .distinct()
         .map(::predictionFieldLabel)
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = Color(0xFFE9A23B).copy(alpha = 0.12f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(8.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            Color(0xFFE9A23B).copy(alpha = 0.42f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                Icons.Default.Info,
-                contentDescription = null,
-                tint = Color(0xFFB66D00),
-                modifier = Modifier.size(20.dp),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Color(0xFFD79A3A).copy(alpha = 0.07f),
+                RoundedCornerShape(4.dp),
             )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "含预测值",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    "${labels.joinToString("、")}来自理论预测或上游预测记录，并非全部经过实验测定。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            Icons.Default.Info,
+            contentDescription = null,
+            tint = Color(0xFFE5AC4D),
+            modifier = Modifier.size(19.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "含预测值",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "${labels.joinToString("、")}来自理论预测或上游预测记录，并非全部经过实验测定。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -454,15 +543,26 @@ private fun ElementHero(
     image: ElementImage?,
     neutronCount: Int?,
     onViewImage: (() -> Unit)?,
+    statusBarInset: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val largeText = usesLargeTextLayout(LocalDensity.current.fontScale)
+    val density = LocalDensity.current
+    val largeText = usesLargeTextLayout(density.fontScale)
+    val heroHeight = (if (largeText) 372.dp else 316.dp) + statusBarInset
+    val accent = element.category.color
+    val openImage = onViewImage
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (largeText) 360.dp else 286.dp)
+            .height(heroHeight)
             .clip(RoundedCornerShape(0.dp))
             .background(Color(0xFF1A1D22))
+            .pointerInput(openImage) {
+                if (openImage != null) {
+                    detectTapGestures(onTap = { openImage() })
+                }
+            }
             .semantics(mergeDescendants = true) {
                 contentDescription =
                     "${element.nameZh}，原子序数 ${element.atomicNumber}，" +
@@ -473,6 +573,7 @@ private fun ElementHero(
             image = image,
             element = element,
             modifier = Modifier.matchParentSize(),
+            overlayAccent = accent,
         )
         Box(
             modifier = Modifier
@@ -480,61 +581,61 @@ private fun ElementHero(
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0f to Color.Black.copy(alpha = 0.04f),
-                            0.42f to Color.Black.copy(alpha = 0.12f),
-                            1f to Color.Black.copy(alpha = 0.88f),
+                            0f to Color.Black.copy(alpha = 0.46f),
+                            0.28f to Color.Black.copy(alpha = 0.08f),
+                            0.58f to Color.Black.copy(alpha = 0.36f),
+                            1f to Color.Black.copy(alpha = 0.96f),
                         ),
                     ),
                 ),
         )
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = if (largeText) 360.dp else 286.dp)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .fillMaxSize()
+                .padding(
+                    start = 20.dp,
+                    top = statusBarInset + 76.dp,
+                    end = 20.dp,
+                    bottom = 18.dp,
+                ),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Spacer(Modifier.size(1.dp))
-                Row(
+                FlowRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (onViewImage != null) {
-                        IconButton(
-                            onClick = onViewImage,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(Color.Black.copy(alpha = 0.42f), RoundedCornerShape(6.dp)),
-                        ) {
-                            Icon(
-                                Icons.Default.Fullscreen,
-                                contentDescription = "查看${element.nameZh}原图",
-                                tint = Color.White,
-                            )
-                        }
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    if (element.isRadioactive) HeroTag("放射性")
+                    if (element.isSynthetic) HeroTag("人工合成")
+                    if (image?.hasSampleImage != true) HeroTag("示意图")
+                }
+                if (openImage != null) {
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(
+                        onClick = openImage,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(Color.Black.copy(alpha = 0.44f), RoundedCornerShape(6.dp)),
                     ) {
-                        if (element.isRadioactive) HeroTag("放射性")
-                        if (element.isSynthetic) HeroTag("人工合成")
-                        if (image?.hasSampleImage != true) HeroTag("示意图")
+                        Icon(
+                            Icons.Default.Fullscreen,
+                            contentDescription = "查看${element.nameZh}原图",
+                            tint = Color.White,
+                        )
                     }
                 }
             }
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (largeText) {
                     Text(
                         element.symbol,
                         color = Color.White,
                         style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -542,10 +643,11 @@ private fun ElementHero(
                         color = Color.White,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        "${element.atomicNumber} · ${element.nameEn}",
-                        color = Color.White.copy(alpha = 0.82f),
+                        "${element.nameEn} · Z=${element.atomicNumber}",
+                        color = Color.White.copy(alpha = 0.76f),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
@@ -557,7 +659,7 @@ private fun ElementHero(
                             element.symbol,
                             color = Color.White,
                             style = MaterialTheme.typography.displayLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                         )
                         Column(
@@ -572,10 +674,11 @@ private fun ElementHero(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
                             )
                             Text(
-                                "${element.atomicNumber} · ${element.nameEn}",
-                                color = Color.White.copy(alpha = 0.82f),
+                                "${element.nameEn} · Z=${element.atomicNumber}",
+                                color = Color.White.copy(alpha = 0.76f),
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -583,48 +686,22 @@ private fun ElementHero(
                         }
                     }
                 }
-                Spacer(Modifier.height(7.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                if (largeText) {
+                    HeroAtomicMass(element)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
                     ) {
-                        Text(
-                            "相对原子质量",
-                            color = Color.White.copy(alpha = 0.72f),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                        Text(
-                            "${element.atomicMassDisplay} u",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "电子层  ${element.electronShells.joinToString(" · ")}",
-                            color = Color.White.copy(alpha = 0.82f),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        HeroCategoryBadge(element)
                     }
-                    Surface(
-                        modifier = Modifier.padding(start = 8.dp),
-                        color = Color(0xFFFFB21A),
-                        contentColor = Color(0xFF251A05),
-                        shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp),
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            element.category.displayName,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
+                        HeroAtomicMass(element, Modifier.weight(1f))
+                        HeroCategoryBadge(element, Modifier.padding(start = 10.dp))
                     }
                 }
             }
@@ -633,8 +710,66 @@ private fun ElementHero(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(3.dp)
-                .background(Color(0xFFFFB21A)),
+                .height(2.dp)
+                .background(accent),
+        )
+    }
+}
+
+@Composable
+private fun HeroAtomicMass(
+    element: Element,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            "相对原子质量",
+            color = Color.White.copy(alpha = 0.66f),
+            style = MaterialTheme.typography.labelSmall,
+        )
+        Text(
+            "${element.atomicMassDisplay} u",
+            color = Color.White,
+            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            "电子层  ${element.electronShells.joinToString(" · ")}",
+            color = Color.White.copy(alpha = 0.78f),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun HeroCategoryBadge(
+    element: Element,
+    modifier: Modifier = Modifier,
+) {
+    val background = element.category.color
+    val contentColor = if (background.luminance() > 0.55f) {
+        Color(0xFF111417)
+    } else {
+        Color.White
+    }
+    Surface(
+        modifier = modifier,
+        color = background,
+        contentColor = contentColor,
+        shape = RoundedCornerShape(4.dp),
+    ) {
+        Text(
+            element.category.displayName,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1557,7 +1692,7 @@ private fun SourceSection(
 
 @Composable
 internal fun DetailSection(
-    index: String,
+    @Suppress("UNUSED_PARAMETER") index: String,
     title: String,
     subtitle: String,
     accent: Color,
@@ -1568,42 +1703,61 @@ internal fun DetailSection(
         modifier = Modifier
             .fillMaxWidth()
             .revealOnEntry(travelPx = 10f)
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(accent))
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            Box(modifier = Modifier.width(19.dp).height(28.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .background(accent.copy(alpha = 0.14f), RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "$index · $title",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                        .align(Alignment.TopStart)
+                        .padding(start = 16.dp)
+                        .width(3.dp)
+                        .height(28.dp)
+                        .background(accent.copy(alpha = 0.82f), RoundedCornerShape(2.dp)),
+                )
             }
-            HorizontalDivider(color = accent.copy(alpha = 0.18f))
-            content()
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = 16.dp, end = 20.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                )
+                content()
+            }
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+        )
     }
 }
 

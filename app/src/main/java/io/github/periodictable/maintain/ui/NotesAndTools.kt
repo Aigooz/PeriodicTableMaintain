@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,9 +41,11 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -56,6 +60,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -73,10 +78,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -471,220 +479,247 @@ fun AboutPrivacyScreen(
     var toolsExpanded by rememberSaveable {
         androidx.compose.runtime.mutableStateOf(false)
     }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFFD6A62E), Color(0xFF8B5A12)),
-                            ),
-                            RoundedCornerShape(8.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
+        SettingsTopBar(onBack = onBack)
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                horizontal = AppVisualTokens.PageGutter,
+                vertical = 10.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                SettingsSectionCard(
+                    title = "周期表",
+                    subtitle = "${tableForm.displayName} · ${cellMetric.displayName}",
+                    accent = MaterialTheme.colorScheme.primary,
+                    expanded = tableSettingsExpanded,
+                    onExpandedChange = { tableSettingsExpanded = it },
                 ) {
-                    Text(
-                        "Au",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                    SettingsFieldLabel("表格形式")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    ) {
+                        PeriodicTableForm.entries.forEachIndexed { index, option ->
+                            if (index > 0) {
+                                Box(
+                                    Modifier
+                                        .width(1.dp)
+                                        .height(28.dp)
+                                        .align(Alignment.CenterVertically)
+                                        .background(
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                        ),
+                                )
+                            }
+                            TableFormChoice(
+                                option = option,
+                                selected = tableForm == option,
+                                onClick = { onTableFormChange(option) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    SettingsDivider()
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { metricMenuExpanded = true }
+                                .semantics {
+                                    stateDescription = "当前显示${cellMetric.displayName}"
+                                }
+                                .padding(horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text("元素格数据", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    cellMetric.displayName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                Icons.Default.ArrowDropDown,
+                                contentDescription = "选择元素格显示内容",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenu(
+                            expanded = metricMenuExpanded,
+                            onDismissRequest = { metricMenuExpanded = false },
+                        ) {
+                            ElementCellMetric.entries.forEach { option ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(option.displayName) },
+                                    onClick = {
+                                        onCellMetricChange(option)
+                                        metricMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "镧系分组",
+                        supporting = "57–71 号元素",
+                        checked = lanthanidesExpanded,
+                        onCheckedChange = onLanthanidesExpandedChange,
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        title = "锕系分组",
+                        supporting = "89–103 号元素",
+                        checked = actinidesExpanded,
+                        onCheckedChange = onActinidesExpandedChange,
                     )
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "设置",
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "外观、工具与更新",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                OutlinedButton(onClick = onBack) { Text("返回") }
             }
-        }
-        item {
-            SettingsSectionCard(
-                title = "周期表",
-                subtitle = "${tableForm.displayName} · ${cellMetric.displayName}",
-                accent = MaterialTheme.colorScheme.primary,
-                expanded = tableSettingsExpanded,
-                onExpandedChange = { tableSettingsExpanded = it },
-            ) {
-                Text(
-                    "表格形式",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                val forms = PeriodicTableForm.entries
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            item {
+                SettingsSectionCard(
+                    title = "化学工具",
+                    subtitle = "同位素 · 图表 · 反应 · 计算",
+                    accent = MaterialTheme.colorScheme.secondary,
+                    expanded = toolsExpanded,
+                    onExpandedChange = { toolsExpanded = it },
                 ) {
-                    forms.forEach { option ->
-                        TableFormChoice(
-                            option = option,
-                            selected = tableForm == option,
-                            onClick = { onTableFormChange(option) },
-                            modifier = Modifier.width(132.dp),
-                        )
-                    }
+                    SettingsToolTile("同位素搜索", Icons.Default.Science, onOpenIsotopes)
+                    SettingsDivider()
+                    SettingsToolTile("实用图表", Icons.Default.TableChart, onOpenReferenceTables)
+                    SettingsDivider()
+                    SettingsToolTile(
+                        "反应与词典",
+                        Icons.AutoMirrored.Filled.MenuBook,
+                        onOpenReactions,
+                    )
+                    SettingsDivider()
+                    SettingsToolTile("摩尔计算", Icons.Default.Calculate, onOpenCalculator)
                 }
-                Box {
-                    OutlinedButton(
-                        onClick = { metricMenuExpanded = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
+            }
+            item {
+                SettingsSectionCard(
+                    title = "外观",
+                    subtitle = "跟随系统或指定明暗主题",
+                    accent = MaterialTheme.colorScheme.tertiary,
+                ) {
+                    SettingsFieldLabel("主题模式")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     ) {
-                        Text("元素格数据：${cellMetric.displayName}", modifier = Modifier.weight(1f))
-                        Icon(
-                            androidx.compose.material.icons.Icons.Default.ArrowDropDown,
-                            contentDescription = "选择元素格显示内容",
-                        )
-                    }
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = metricMenuExpanded,
-                        onDismissRequest = { metricMenuExpanded = false },
-                    ) {
-                        ElementCellMetric.entries.forEach { option ->
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(option.displayName) },
-                                onClick = {
-                                    onCellMetricChange(option)
-                                    metricMenuExpanded = false
+                        ThemeMode.entries.forEachIndexed { index, mode ->
+                            if (index > 0) {
+                                Box(
+                                    Modifier
+                                        .width(1.dp)
+                                        .height(28.dp)
+                                        .align(Alignment.CenterVertically)
+                                        .background(
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                        ),
+                                )
+                            }
+                            SettingsChoice(
+                                label = when (mode) {
+                                    ThemeMode.SYSTEM -> "跟随系统"
+                                    ThemeMode.LIGHT -> "浅色"
+                                    ThemeMode.DARK -> "深色"
                                 },
+                                selected = themeMode == mode,
+                                onClick = { onThemeModeChange(mode) },
+                                contentDescription = "主题：${themeModeLabel(mode)}",
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("镧系（57–71）", modifier = Modifier.weight(1f))
-                        androidx.compose.material3.Switch(
-                            checked = lanthanidesExpanded,
-                            onCheckedChange = onLanthanidesExpandedChange,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("锕系（89–103）", modifier = Modifier.weight(1f))
-                        androidx.compose.material3.Switch(
-                            checked = actinidesExpanded,
-                            onCheckedChange = onActinidesExpandedChange,
-                        )
-                    }
-                }
             }
-        }
-        item {
-            SettingsSectionCard(
-                title = "化学工具",
-                subtitle = "同位素 · 图表 · 反应 · 计算",
-                accent = MaterialTheme.colorScheme.secondary,
-                expanded = toolsExpanded,
-                onExpandedChange = { toolsExpanded = it },
-            ) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            item {
+                SettingsSectionCard(
+                    title = "数据与隐私",
+                    subtitle = "离线数据 · 权限说明 · 本机备份",
+                    accent = MaterialTheme.colorScheme.tertiary,
                 ) {
-                    SettingsToolTile("同位素搜索", Icons.Default.Science, onOpenIsotopes)
-                    SettingsToolTile("实用图表", Icons.Default.TableChart, onOpenReferenceTables)
-                    SettingsToolTile("反应与词典", Icons.AutoMirrored.Filled.MenuBook, onOpenReactions)
-                    SettingsToolTile("摩尔计算", Icons.Default.Calculate, onOpenCalculator)
-                }
-            }
-        }
-        item {
-            SettingsSectionCard(
-                title = "外观",
-                subtitle = "主题",
-                accent = MaterialTheme.colorScheme.tertiary,
-            ) {
-                androidx.compose.foundation.layout.FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = themeMode == mode,
-                            onClick = { onThemeModeChange(mode) },
-                            label = {
-                                Text(
-                                    when (mode) {
-                                        ThemeMode.SYSTEM -> "跟随系统"
-                                        ThemeMode.LIGHT -> "浅色"
-                                        ThemeMode.DARK -> "深色"
-                                    },
-                                    maxLines = 1,
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-        }
-        item {
-            SettingsSectionCard(
-                title = "数据与隐私",
-                subtitle = "离线数据 · 权限说明 · 本机备份",
-                accent = MaterialTheme.colorScheme.tertiary,
-            ) {
-                Text("数据默认保存在本机，可主动导出或恢复备份。")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    OutlinedButton(onClick = { showPrivacy = true }) { Text("隐私") }
-                    OutlinedButton(onClick = { showDocuments = true }) { Text("来源与许可") }
-                    Button(onClick = onExportData, enabled = !recovering) { Text("导出") }
-                    OutlinedButton(onClick = { confirmImport = true }, enabled = !recovering) {
-                        Text("导入")
-                    }
-                    OutlinedButton(
+                    Text(
+                        "数据默认保存在本机，可主动导出或恢复备份。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingsPrimaryAction(
+                        label = "导出备份",
+                        icon = Icons.Default.Download,
+                        onClick = onExportData,
+                        enabled = !recovering,
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        label = "导入备份",
+                        icon = Icons.Default.Upload,
+                        onClick = { confirmImport = true },
+                        enabled = !recovering,
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        label = "隐私说明",
+                        icon = Icons.Default.Lock,
+                        onClick = { showPrivacy = true },
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        label = "来源与许可",
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        onClick = { showDocuments = true },
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        label = if (recovering) "正在重置本机数据" else "重置本机数据",
+                        icon = Icons.Default.Refresh,
                         onClick = { confirmRecovery = true },
                         enabled = !recovering,
-                    ) {
-                        Text(if (recovering) "正在重置" else "重置本机数据")
-                    }
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
-        }
-        item {
-            UpdateCard(
-                state = updateState,
-                onCheckForUpdate = onCheckForUpdate,
-                onDownloadUpdate = onDownloadUpdate,
-                onCancelUpdateDownload = onCancelUpdateDownload,
-                onInstallUpdate = onInstallUpdate,
-                onOpenGitHub = onOpenGitHub,
-            )
-        }
-        item {
-            Text(
-                "元素周期表维护版 ${BuildConfig.VERSION_NAME}",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 12.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            item {
+                UpdateSettingsPanel(
+                    state = updateState,
+                    onCheckForUpdate = onCheckForUpdate,
+                    onDownloadUpdate = onDownloadUpdate,
+                    onCancelUpdateDownload = onCancelUpdateDownload,
+                    onInstallUpdate = onInstallUpdate,
+                    onOpenGitHub = onOpenGitHub,
+                )
+            }
+            item {
+                Text(
+                    "元素周期表维护版 ${BuildConfig.VERSION_NAME}",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 12.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
     if (confirmRecovery) {
@@ -793,7 +828,209 @@ fun AboutPrivacyScreen(
 }
 
 @Composable
+private fun SettingsTopBar(onBack: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(AppVisualTokens.HeaderHeight)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFD6A62E), Color(0xFF8B5A12)),
+                            ),
+                            RoundedCornerShape(6.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Au",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        "设置",
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Text(
+                        "外观、工具与更新",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+        }
+    }
+}
+
+private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "跟随系统"
+    ThemeMode.LIGHT -> "浅色"
+    ThemeMode.DARK -> "深色"
+}
+
+@Composable
+private fun SettingsFieldLabel(label: String) {
+    Text(
+        label,
+        modifier = Modifier.padding(start = 2.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 2.dp),
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+}
+
+@Composable
+private fun SettingsChoice(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.RadioButton,
+            )
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                } else {
+                    Color.Transparent
+                },
+            )
+            .semantics { this.contentDescription = contentDescription }
+            .padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (selected) {
+            Spacer(Modifier.width(2.dp))
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
 private fun TableFormChoice(
+    option: PeriodicTableForm,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SettingsChoice(
+        label = option.controlLabel,
+        selected = selected,
+        onClick = onClick,
+        contentDescription = "选择${option.displayName}",
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    supporting: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .toggleable(
+                value = checked,
+                onValueChange = onCheckedChange,
+                role = Role.Switch,
+            )
+            .semantics {
+                stateDescription = if (checked) "已开启" else "已关闭"
+            }
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                supporting,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = null,
+        )
+    }
+}
+
+@Composable
+@Suppress("unused")
+private fun LegacyTableFormChoice(
     option: PeriodicTableForm,
     selected: Boolean,
     onClick: () -> Unit,
@@ -1002,7 +1239,7 @@ private fun SettingsSectionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(AppVisualTokens.PanelRadius))
             .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
@@ -1010,28 +1247,35 @@ private fun SettingsSectionCard(
                 .fillMaxWidth()
                 .then(
                     if (onExpandedChange != null) {
-                        Modifier.clickable { onExpandedChange(!expanded) }
+                        Modifier
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = if (expanded) "收起$title" else "展开$title",
+                            ) {
+                                onExpandedChange(!expanded)
+                            }
                     } else {
                         Modifier
                     },
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
                     .width(3.dp)
-                    .height(32.dp)
+                    .height(28.dp)
                     .background(accent, RoundedCornerShape(2.dp)),
             )
             Column(
-                Modifier.weight(1f).padding(start = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
+                Modifier.weight(1f).padding(start = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
                 )
                 Text(
                     subtitle,
@@ -1044,20 +1288,20 @@ private fun SettingsSectionCard(
             if (onExpandedChange != null) {
                 Icon(
                     Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "收起$title" else "展开$title",
+                    contentDescription = null,
                     modifier = Modifier.graphicsLayer {
                         rotationZ = if (expanded) 180f else 0f
-                    },
+                    }.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         if (expanded) {
+            SettingsDivider()
             Column(
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 content()
             }
         }
@@ -1071,21 +1315,134 @@ private fun SettingsToolTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 54.dp),
-        shape = RoundedCornerShape(8.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
-        Spacer(Modifier.width(7.dp))
-        Text(label, maxLines = 1)
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.secondary,
+        )
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+        )
+        Icon(
+            Icons.Default.ExpandMore,
+            contentDescription = null,
+            modifier = Modifier
+                .size(17.dp)
+                .graphicsLayer { rotationZ = 270f },
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-private fun UpdateCard(
+private fun SettingsActionRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = if (enabled) tint else tint.copy(alpha = 0.38f),
+        )
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SettingsPrimaryAction(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+            )
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(17.dp),
+            tint = if (enabled) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            },
+        )
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun UpdateSettingsPanel(
     state: UpdateUiState,
     onCheckForUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
@@ -1093,155 +1450,213 @@ private fun UpdateCard(
     onInstallUpdate: () -> Unit,
     onOpenGitHub: () -> Unit,
 ) {
-    Card(shape = RoundedCornerShape(8.dp)) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "软件更新",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "当前版本 ${state.currentVersionName.ifBlank { BuildConfig.VERSION_NAME }}" +
-                    " (${state.currentVersionCode.takeIf { it > 0 } ?: BuildConfig.VERSION_CODE})",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (state.latestVersionName.isNotBlank()) {
+    SettingsSectionCard(
+        title = "软件更新",
+        subtitle = "当前 ${state.currentVersionName.ifBlank { BuildConfig.VERSION_NAME }} · " +
+            "版本号 ${state.currentVersionCode.takeIf { it > 0 } ?: BuildConfig.VERSION_CODE}",
+        accent = MaterialTheme.colorScheme.primary,
+    ) {
+        if (state.latestVersionName.isNotBlank()) {
+            val versionText = "最新版本 ${state.latestVersionName}" +
+                state.releaseTag.takeIf { it.isNotBlank() }
+                    ?.let { "（$it）" }
+                    .orEmpty()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    "最新版本 ${state.latestVersionName}" +
-                        state.releaseTag.takeIf { it.isNotBlank() }
-                            ?.let { "（$it）" }
-                            .orEmpty(),
-                    fontWeight = FontWeight.Medium,
+                    versionText,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            }
-            state.message?.let { message ->
                 Text(
-                    message,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    updatePhaseLabel(state.phase),
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (state.phase == UpdatePhase.FAILED) {
                         MaterialTheme.colorScheme.error
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.primary
                     },
                 )
             }
-            when (state.phase) {
-                UpdatePhase.CHECKING -> {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                UpdatePhase.DOWNLOADING -> {
-                    val fraction = if (state.totalBytes > 0) {
-                        (state.downloadedBytes.toDouble() / state.totalBytes.toDouble())
-                            .toFloat()
-                            .coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        "${formatBytes(state.downloadedBytes)} / ${formatBytes(state.totalBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                UpdatePhase.VERIFYING,
-                UpdatePhase.INSTALLING,
-                -> {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                else -> Unit
+            SettingsDivider()
+        }
+        state.message?.let { message ->
+            Text(
+                message,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .padding(horizontal = 2.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.phase == UpdatePhase.FAILED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        when (state.phase) {
+            UpdatePhase.CHECKING -> {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            if (state.releaseNotes.isNotBlank()) {
+            UpdatePhase.DOWNLOADING -> {
+                val fraction = if (state.totalBytes > 0) {
+                    (state.downloadedBytes.toDouble() / state.totalBytes.toDouble())
+                        .toFloat()
+                        .coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Text(
-                    text = state.releaseNotes,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp)
-                        .verticalScroll(rememberScrollState()),
-                    style = MaterialTheme.typography.bodySmall,
+                    "${formatBytes(state.downloadedBytes)} / ${formatBytes(state.totalBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                when (state.phase) {
-                    UpdatePhase.AVAILABLE -> {
-                        Button(onClick = onDownloadUpdate) {
-                            Icon(Icons.Default.Download, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("下载更新")
-                        }
-                    }
-                    UpdatePhase.DOWNLOADING -> {
-                        OutlinedButton(onClick = onCancelUpdateDownload) {
-                            Icon(Icons.Default.Cancel, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("停止下载")
-                        }
-                    }
-                    UpdatePhase.READY_TO_INSTALL -> {
-                        Button(onClick = onInstallUpdate) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("安装更新")
-                        }
-                    }
-                    UpdatePhase.INSTALLING -> {
-                        Button(onClick = {}, enabled = false) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("正在打开安装器")
-                        }
-                    }
-                    UpdatePhase.FAILED -> {
-                        if (state.latestVersionCode > state.currentVersionCode) {
-                            Button(onClick = onDownloadUpdate) {
-                                Icon(Icons.Default.Download, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("重试下载")
-                            }
-                        } else {
-                            Button(onClick = onCheckForUpdate) {
-                                Icon(Icons.Default.Refresh, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("重试检查")
-                            }
-                        }
-                    }
-                    UpdatePhase.CHECKING,
-                    UpdatePhase.VERIFYING,
-                    -> Unit
-                    else -> {
-                        Button(onClick = onCheckForUpdate) {
-                            Icon(Icons.Default.Refresh, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("检查更新")
-                        }
-                    }
-                }
-                OutlinedButton(onClick = onOpenGitHub) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("打开项目发布页")
-                }
+            UpdatePhase.VERIFYING,
+            UpdatePhase.INSTALLING,
+            -> {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
+            else -> Unit
+        }
+        if (state.releaseNotes.isNotBlank()) {
             Text(
-                "更新包只从指定项目发布页下载；下载完成后会核对应用标识、版本号、" +
-                    "文件大小和完整性校验值，再由系统执行签名校验与安装。",
+                text = state.releaseNotes,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 180.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 2.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (updatePhaseHasPrimaryAction(state.phase)) {
+            SettingsDivider()
+            UpdatePrimaryAction(
+                phase = state.phase,
+                onCheckForUpdate = onCheckForUpdate,
+                onDownloadUpdate = onDownloadUpdate,
+                onInstallUpdate = onInstallUpdate,
+                hasNewerVersion = state.latestVersionCode > state.currentVersionCode,
+            )
+        }
+        if (state.phase == UpdatePhase.DOWNLOADING) {
+            SettingsDivider()
+            SettingsActionRow(
+                label = "停止下载",
+                icon = Icons.Default.Cancel,
+                onClick = onCancelUpdateDownload,
+            )
+        }
+        SettingsDivider()
+        SettingsActionRow(
+            label = "打开项目发布页",
+            icon = Icons.AutoMirrored.Filled.OpenInNew,
+            onClick = onOpenGitHub,
+        )
+        SettingsDivider()
+        Text(
+            "更新包只从指定项目发布页下载；下载完成后会核对应用标识、版本号、" +
+                "文件大小和完整性校验值，再由系统执行签名校验与安装。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
+}
+
+@Composable
+private fun UpdatePrimaryAction(
+    phase: UpdatePhase,
+    onCheckForUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    hasNewerVersion: Boolean,
+) {
+    when (phase) {
+        UpdatePhase.AVAILABLE -> {
+            SettingsPrimaryAction(
+                label = "下载更新",
+                icon = Icons.Default.Download,
+                onClick = onDownloadUpdate,
+            )
+        }
+        UpdatePhase.DOWNLOADING -> Unit
+        UpdatePhase.READY_TO_INSTALL -> {
+            SettingsPrimaryAction(
+                label = "安装更新",
+                icon = Icons.Default.SystemUpdate,
+                onClick = onInstallUpdate,
+            )
+        }
+        UpdatePhase.INSTALLING -> {
+            SettingsPrimaryAction(
+                label = "正在打开安装器",
+                icon = Icons.Default.SystemUpdate,
+                onClick = {},
+                enabled = false,
+            )
+        }
+        UpdatePhase.FAILED -> {
+            if (hasNewerVersion) {
+                SettingsPrimaryAction(
+                    label = "重试下载",
+                    icon = Icons.Default.Download,
+                    onClick = onDownloadUpdate,
+                )
+            } else {
+                SettingsPrimaryAction(
+                    label = "重试检查",
+                    icon = Icons.Default.Refresh,
+                    onClick = onCheckForUpdate,
+                )
+            }
+        }
+        UpdatePhase.CHECKING,
+        UpdatePhase.VERIFYING,
+        -> Unit
+        else -> {
+            SettingsPrimaryAction(
+                label = "检查更新",
+                icon = Icons.Default.Refresh,
+                onClick = onCheckForUpdate,
+            )
+        }
+    }
+}
+
+private fun updatePhaseHasPrimaryAction(phase: UpdatePhase): Boolean =
+    phase in setOf(
+        UpdatePhase.IDLE,
+        UpdatePhase.AVAILABLE,
+        UpdatePhase.READY_TO_INSTALL,
+        UpdatePhase.INSTALLING,
+        UpdatePhase.UP_TO_DATE,
+        UpdatePhase.FAILED,
+    )
+
+private fun updatePhaseLabel(phase: UpdatePhase): String = when (phase) {
+    UpdatePhase.IDLE -> "可检查"
+    UpdatePhase.CHECKING -> "检查中"
+    UpdatePhase.AVAILABLE -> "可更新"
+    UpdatePhase.DOWNLOADING -> "下载中"
+    UpdatePhase.VERIFYING -> "校验中"
+    UpdatePhase.READY_TO_INSTALL -> "待安装"
+    UpdatePhase.INSTALLING -> "安装中"
+    UpdatePhase.UP_TO_DATE -> "已是最新"
+    UpdatePhase.FAILED -> "更新失败"
 }
 
 private data class BundledDocument(

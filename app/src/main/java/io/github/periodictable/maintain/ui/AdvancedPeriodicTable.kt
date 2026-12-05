@@ -1,9 +1,9 @@
 package io.github.periodictable.maintain.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,7 +32,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
@@ -63,8 +62,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -771,113 +771,126 @@ internal fun IupacTableLayout(
         }
 
     val actualCellWidth = cellWidth
-    val rowHeight = 54.dp
+    val rowHeight = 56.dp
     val tableWidth = actualCellWidth * 18 + horizontalGap * 17
     val horizontalScroll = rememberScrollState()
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .horizontalScroll(horizontalScroll)
-            .verticalScroll(rememberScrollState()),
+            .clipToBounds()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .width(tableWidth),
-            verticalArrangement = Arrangement.spacedBy(verticalGap),
+                .fillMaxWidth()
+                .horizontalScroll(horizontalScroll)
+                .padding(bottom = 14.dp),
         ) {
-            GroupHeaderRow(
-                cellWidth = actualCellWidth,
-                height = 25.dp,
-            )
-            for (row in 0 until 7) {
-                Row(horizontalArrangement = Arrangement.spacedBy(horizontalGap)) {
-                    for (column in 0 until 18) {
-                        val index = row * 18 + column
-                        val element = baseRows[index]
-                        if (element == null) {
-                            if (column == 2 && row in 5..6) {
-                                val isLanthanide = row == 5
-                                val seriesRange = if (isLanthanide) 57..71 else 89..103
-                                val seriesTitle = if (isLanthanide) "镧系" else "锕系"
-                                val seriesLabel = "${
-                                    seriesRange.first
-                                }–${seriesRange.last}"
-                                val expanded = if (isLanthanide) {
-                                    lanthanidesExpanded
-                                } else {
-                                    actinidesExpanded
-                                }
-                                SeriesPlaceholderCell(
-                                    title = seriesTitle,
-                                    label = seriesLabel,
-                                    accessibleRange = seriesRange,
-                                    expanded = expanded,
-                                    onClick = if (isLanthanide) {
-                                        onToggleLanthanides
+            Column(
+                modifier = Modifier.width(tableWidth),
+            ) {
+                GroupHeaderRow(
+                    cellWidth = actualCellWidth,
+                    height = 29.dp,
+                    horizontalGap = horizontalGap,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(verticalGap)) {
+                    for (row in 0 until 7) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(horizontalGap),
+                        ) {
+                            for (column in 0 until 18) {
+                                val index = row * 18 + column
+                                val element = baseRows[index]
+                                if (element == null) {
+                                    if (column == 2 && row in 5..6) {
+                                        val isLanthanide = row == 5
+                                        val seriesRange = if (isLanthanide) 57..71 else 89..103
+                                        val seriesTitle = if (isLanthanide) "镧系" else "锕系"
+                                        val expanded = if (isLanthanide) {
+                                            lanthanidesExpanded
+                                        } else {
+                                            actinidesExpanded
+                                        }
+                                        SeriesPlaceholderCell(
+                                            title = seriesTitle,
+                                            label = "${seriesRange.first}–${seriesRange.last}",
+                                            accessibleRange = seriesRange,
+                                            expanded = expanded,
+                                            onClick = if (isLanthanide) {
+                                                onToggleLanthanides
+                                            } else {
+                                                onToggleActinides
+                                            },
+                                            modifier = Modifier.size(actualCellWidth, rowHeight),
+                                        )
                                     } else {
-                                        onToggleActinides
-                                    },
-                                    modifier = Modifier.size(actualCellWidth, rowHeight),
-                                )
-                            } else {
-                                Spacer(
-                                    Modifier.size(
-                                        width = actualCellWidth,
-                                        height = rowHeight,
-                                    ),
-                                )
+                                        Spacer(Modifier.size(actualCellWidth, rowHeight))
+                                    }
+                                } else {
+                                    PeriodicElementCell(
+                                        element = element,
+                                        metric = metric,
+                                        metricValue = metricValue,
+                                        onClick = { onElementClick(element) },
+                                        modifier = Modifier.size(actualCellWidth, rowHeight),
+                                        highlighted = false,
+                                        compact = true,
+                                    )
+                                }
                             }
-                        } else {
-                            PeriodicElementCell(
-                                element = element,
-                                metric = metric,
-                                metricValue = metricValue,
-                                onClick = { onElementClick(element) },
-                                modifier = Modifier.size(actualCellWidth, rowHeight),
-                                highlighted = false,
-                                compact = true,
-                            )
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    FBlockRow(
+                        title = "镧系",
+                        range = 57..71,
+                        gapColumns = 2,
+                        expanded = lanthanidesExpanded,
+                        onToggle = onToggleLanthanides,
+                        elementsByNumber = byNumber,
+                        metric = metric,
+                        metricValue = metricValue,
+                        onElementClick = onElementClick,
+                        cellWidth = actualCellWidth,
+                        cellHeight = rowHeight,
+                        horizontalGap = horizontalGap,
+                        tableWidth = tableWidth,
+                    )
+                    FBlockRow(
+                        title = "锕系",
+                        range = 89..103,
+                        gapColumns = 2,
+                        expanded = actinidesExpanded,
+                        onToggle = onToggleActinides,
+                        elementsByNumber = byNumber,
+                        metric = metric,
+                        metricValue = metricValue,
+                        onElementClick = onElementClick,
+                        cellWidth = actualCellWidth,
+                        cellHeight = rowHeight,
+                        horizontalGap = horizontalGap,
+                        tableWidth = tableWidth,
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        Column(
+        Box(
             modifier = Modifier
-                .width(tableWidth),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(14.dp),
         ) {
-            FBlockRow(
-                title = "镧系",
-                range = 57..71,
-                gapColumns = 2,
-                expanded = lanthanidesExpanded,
-                onToggle = onToggleLanthanides,
-                elementsByNumber = byNumber,
-                metric = metric,
-                metricValue = metricValue,
-                onElementClick = onElementClick,
-                cellWidth = actualCellWidth,
-                cellHeight = rowHeight.coerceIn(27.dp, 54.dp),
-                horizontalGap = horizontalGap,
+            TableViewportScrollRail(
+                scrollState = horizontalScroll,
+                viewportWidth = availableWidth,
+                contentWidth = tableWidth,
+                modifier = Modifier.fillMaxSize(),
             )
-            FBlockRow(
-                title = "锕系",
-                range = 89..103,
-                gapColumns = 2,
-                expanded = actinidesExpanded,
-                onToggle = onToggleActinides,
-                elementsByNumber = byNumber,
-                metric = metric,
-                metricValue = metricValue,
-                onElementClick = onElementClick,
-                cellWidth = actualCellWidth,
-                cellHeight = rowHeight.coerceIn(27.dp, 54.dp),
-                horizontalGap = horizontalGap,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -886,12 +899,74 @@ internal fun compactTableRowHeight(cellWidth: Dp): Dp =
     (cellWidth * 0.7f).coerceIn(24.dp, 54.dp)
 
 @Composable
+private fun TableViewportScrollRail(
+    scrollState: ScrollState,
+    viewportWidth: Dp,
+    contentWidth: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val viewport = viewportWidth.value.coerceAtLeast(1f)
+    val content = contentWidth.value.coerceAtLeast(viewport)
+    val maxScroll = (content - viewport).coerceAtLeast(0f)
+    val fraction = (viewport / content).coerceIn(0.18f, 1f)
+    val progress = if (maxScroll > 0f) {
+        (scrollState.value.coerceIn(0, scrollState.maxValue).toFloat() /
+            scrollState.maxValue.coerceAtLeast(1)).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val rail = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
+    val thumb = MaterialTheme.colorScheme.primary.copy(alpha = 0.54f)
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                contentDescription = "周期表横向位置 ${(progress * 100).roundToInt()}%"
+            },
+    ) {
+        if (maxScroll <= 0f) return@Canvas
+        val inset = 14.dp.toPx()
+        val railHeight = 2.dp.toPx()
+        val startX = inset
+        val endX = size.width - inset
+        val railWidth = (endX - startX).coerceAtLeast(1f)
+        val thumbWidth = (railWidth * fraction).coerceAtLeast(28.dp.toPx())
+            .coerceAtMost(railWidth)
+        val thumbX = startX + (railWidth - thumbWidth) * progress
+        val centerY = size.height / 2f
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, rail, rail, Color.Transparent),
+                startX = startX,
+                endX = endX,
+            ),
+            topLeft = Offset(startX, centerY - railHeight / 2f),
+            size = Size(railWidth, railHeight),
+        )
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, thumb, thumb, Color.Transparent),
+                startX = thumbX,
+                endX = thumbX + thumbWidth,
+            ),
+            topLeft = Offset(thumbX, centerY - 1.dp.toPx()),
+            size = Size(thumbWidth, 2.dp.toPx()),
+        )
+    }
+}
+
+@Composable
 private fun GroupHeaderRow(
     cellWidth: Dp,
     height: Dp,
+    horizontalGap: Dp,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.96f)),
+        horizontalArrangement = Arrangement.spacedBy(horizontalGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(18) { index ->
@@ -901,14 +976,17 @@ private fun GroupHeaderRow(
                     .width(cellWidth)
                     .height(height),
                 textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.86f),
                 maxLines = 1,
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FBlockRow(
     title: String,
@@ -923,52 +1001,50 @@ private fun FBlockRow(
     cellWidth: Dp,
     cellHeight: Dp,
     horizontalGap: Dp,
+    tableWidth: Dp,
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    Column(modifier = Modifier.width(tableWidth)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+                .background(MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.78f))
+                .combinedClickable(
+                    role = Role.Button,
+                    onClickLabel = if (expanded) "折叠$title" else "展开$title",
+                    onClick = onToggle,
+                )
+                .semantics {
+                    contentDescription = if (expanded) "折叠$title" else "展开$title"
+                    stateDescription = if (expanded) "已展开" else "已折叠"
+                }
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                onClick = onToggle,
-                modifier = Modifier.semantics {
-                    contentDescription = if (expanded) "折叠$title" else "展开$title"
+            Text(
+                "$title ${range.first}–${range.last}",
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(3.dp))
+            Icon(
+                imageVector = if (expanded) {
+                    Icons.Default.ExpandLess
+                } else {
+                    Icons.Default.ExpandMore
                 },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = 6.dp,
-                    vertical = 0.dp,
-                ),
-            ) {
-                Text(
-                    "$title ${range.first}–${range.last}",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-                Icon(
-                    imageVector = if (expanded) {
-                        Icons.Default.ExpandLess
-                    } else {
-                        Icons.Default.ExpandMore
-                    },
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (expanded) {
-                Text(
-                    "横向滚动可查看全部",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+            )
         }
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(cellHeight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(horizontalGap),
         ) {
@@ -987,7 +1063,7 @@ private fun FBlockRow(
                             metricValue = metricValue,
                             onClick = { onElementClick(element) },
                             modifier = Modifier.size(cellWidth, cellHeight),
-                            highlighted = true,
+                            highlighted = false,
                             compact = true,
                         )
                     }
@@ -1017,30 +1093,37 @@ private fun CollapsedSeriesCell(
 ) {
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(RoundedCornerShape(0.dp))
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = "展开$title",
                 onClick = onClick,
             ),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.62f),
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = RoundedCornerShape(5.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.18f),
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = RoundedCornerShape(0.dp),
         border = androidx.compose.foundation.BorderStroke(
-            0.75.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+            0.25.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         ),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
             Text(
-                "$title ${range.first}–${range.last} · 展开",
+                "$title ${range.first}–${range.last}",
                 style = MaterialTheme.typography.labelSmall,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
+            )
+            Spacer(Modifier.width(3.dp))
+            Icon(
+                Icons.Default.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.size(11.dp),
             )
         }
     }
@@ -1058,7 +1141,7 @@ private fun SeriesPlaceholderCell(
 ) {
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(0.dp))
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = if (expanded) "折叠$title" else "展开$title",
@@ -1068,12 +1151,12 @@ private fun SeriesPlaceholderCell(
                 contentDescription = "${title}${accessibleRange.first}至${accessibleRange.last}"
                 stateDescription = if (expanded) "已展开" else "已折叠"
             },
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.58f),
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.16f),
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        shape = RoundedCornerShape(0.dp),
         border = androidx.compose.foundation.BorderStroke(
-            0.65.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+            0.25.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         ),
     ) {
         Column(
@@ -1085,10 +1168,10 @@ private fun SeriesPlaceholderCell(
                 text = label,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 6.sp,
-                    lineHeight = 7.sp,
+                    fontSize = 8.sp,
+                    lineHeight = 9.sp,
                 ),
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
             )
@@ -1099,13 +1182,14 @@ private fun SeriesPlaceholderCell(
                     Icons.Default.ExpandMore
                 },
                 contentDescription = null,
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(10.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 5.sp,
-                    lineHeight = 6.sp,
+                    fontSize = 7.sp,
+                    lineHeight = 8.sp,
                 ),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
@@ -1670,14 +1754,13 @@ private fun PeriodicElementCell(
         element.category.color
     }
     val container = if (darkSurface) {
-        MaterialTheme.colorScheme.background
+        Color.Transparent
     } else {
-        categoryColor.copy(alpha = if (highlighted) 0.14f else 0.07f)
+        categoryColor.copy(alpha = if (highlighted) 0.09f else 0.045f)
     }
     val subtitle = metricValue(element, metric)
         ?.trim()
         ?.takeIf { it.isNotEmpty() && it != "—" }
-    val shape = RoundedCornerShape(if (compact) 4.dp else 6.dp)
     val textMeasurer = requireNotNull(LocalPeriodicTableTextMeasurer.current)
     val numberStyle = MaterialTheme.typography.labelSmall.copy(
         fontSize = if (compact) 10.sp else 11.sp,
@@ -1686,8 +1769,8 @@ private fun PeriodicElementCell(
     )
     val symbolStyle = if (compact) {
         MaterialTheme.typography.labelMedium.copy(
-            fontSize = 20.sp,
-            lineHeight = 22.sp,
+            fontSize = 22.sp,
+            lineHeight = 24.sp,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
         )
@@ -1707,10 +1790,10 @@ private fun PeriodicElementCell(
         lineHeight = 8.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    val horizontalInset = 2.dp
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.10f)
+    val horizontalInset = 1.dp
     Canvas(
         modifier = modifier
-            .clip(shape)
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = "打开${element.nameZh}详情",
@@ -1729,7 +1812,6 @@ private fun PeriodicElementCell(
                 )
             }
             .drawWithCache {
-                val corner = (if (compact) 4.dp else 6.dp).toPx()
                 val inset = horizontalInset.toPx()
                 val availableTextWidth =
                     (size.width - inset * 2f).roundToInt().coerceAtLeast(1)
@@ -1758,20 +1840,23 @@ private fun PeriodicElementCell(
                 }
                 val symbolLayout = measured(element.symbol, symbolStyle)
                 val nameLayout = measured(element.nameZh, nameStyle)
-                val borderWidth = (if (darkSurface) 0.35.dp else 0.75.dp).toPx()
                 val numberTop = 0.5.dp.toPx()
-                val symbolOffset = 2.dp.toPx()
+                val symbolOffset = 4.dp.toPx()
                 val nameBottom = 1.dp.toPx()
-                val underlineWidth = 1.5.dp.toPx()
+                val underlineWidth = 2.dp.toPx()
                 onDrawBehind {
-                    drawRoundRect(
-                        color = container,
-                        cornerRadius = CornerRadius(corner, corner),
+                    drawRect(color = container)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, 0f),
+                        strokeWidth = 0.5.dp.toPx(),
                     )
-                    drawRoundRect(
-                        color = categoryColor.copy(alpha = if (darkSurface) 0.14f else 0.38f),
-                        cornerRadius = CornerRadius(corner, corner),
-                        style = Stroke(width = borderWidth),
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, 0f),
+                        end = Offset(0f, size.height),
+                        strokeWidth = 0.5.dp.toPx(),
                     )
                     drawText(numberLayout, topLeft = Offset(inset, numberTop))
                     subtitleLayout?.let { layout ->

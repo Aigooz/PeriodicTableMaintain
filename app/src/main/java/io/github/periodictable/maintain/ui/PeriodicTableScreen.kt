@@ -33,6 +33,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -49,8 +50,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -193,12 +193,20 @@ fun PeriodicTableScreen(
                 )
         }
     }
-    val formLayout = tableForm
-    Box(modifier = Modifier.fillMaxSize()) {
+    val searchPanelHeight = if (searchExpanded) 50.dp else 0.dp
+    val warningHeight = if (dataWarning == null) 0.dp else 54.dp
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val tableHeight = (
+            maxHeight -
+                AppVisualTokens.HeaderHeight -
+                searchPanelHeight -
+                warningHeight -
+                16.dp
+            ).coerceAtLeast(1.dp)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(bottom = 8.dp),
         ) {
         item(key = "header") {
             Column(
@@ -210,7 +218,7 @@ fun PeriodicTableScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(58.dp),
+                            .height(AppVisualTokens.HeaderHeight),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
@@ -238,14 +246,20 @@ fun PeriodicTableScreen(
                             Text(
                                 text = "元素周期表",
                                 modifier = Modifier.semantics { heading() },
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 22.sp,
+                                    lineHeight = 26.sp,
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 color = headerContentColor,
                                 maxLines = 1,
                             )
                             Text(
                                 "专业版 · 1–118",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                ),
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                             )
@@ -342,49 +356,70 @@ fun PeriodicTableScreen(
                         }
                     }
                     if (searchExpanded) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = onQueryChange,
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 5.dp)
-                                .heightIn(min = 48.dp),
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            placeholder = {
-                                Text(
-                                    "搜索名称、符号或序号",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Default.Search,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            },
-                            trailingIcon = if (query.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { onQueryChange("") }) {
-                                        Icon(Icons.Default.Close, contentDescription = "清除搜索")
+                                .padding(horizontal = 4.dp, vertical = 3.dp),
+                            shape = RoundedCornerShape(AppVisualTokens.PanelRadius),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = onQueryChange,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp),
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = { focusManager.clearFocus() },
+                                ),
+                                decorationBox = { innerTextField ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Search,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            if (query.isEmpty()) {
+                                                Text(
+                                                    "搜索名称、符号或序号",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                        if (query.isNotEmpty()) {
+                                            IconButton(
+                                                onClick = { onQueryChange("") },
+                                                modifier = Modifier.size(32.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = "清除搜索",
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
                                     }
-                                }
-                            } else null,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = { focusManager.clearFocus() },
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                        )
+                                },
+                            )
+                        }
                     }
             }
         }
@@ -421,34 +456,30 @@ fun PeriodicTableScreen(
             }
 
             showGrid && filteredElements.size == 118 -> item(key = "periodic-grid") {
-                AdvancedPeriodicTable(
-                    elements = filteredElements,
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(
-                            min = if (formLayout == PeriodicTableForm.LIST) {
-                                (filteredElements.size.coerceAtLeast(1) * 88)
-                                    .coerceIn(320, 720)
-                                    .dp
-                            } else {
-                                580.dp
-                            },
-                        )
-                        .padding(horizontal = 4.dp),
-                    initialPreferences = PeriodicTablePreferences(
-                        form = tableForm,
-                        cellMetric = cellMetric,
-                        lanthanidesExpanded = lanthanidesExpanded,
-                        actinidesExpanded = actinidesExpanded,
-                        sortField = sortField,
-                        sortAscending = sortAscending,
-                        zoom = tableZoom,
-                    ),
-                    showControls = false,
-                    onPreferencesChange = onPreferencesChange,
-                    onElementClick = onElementClick,
-                    metricValue = metricResolver,
-                )
+                        .height(tableHeight),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    AdvancedPeriodicTable(
+                        elements = filteredElements,
+                        modifier = Modifier.fillMaxSize(),
+                        initialPreferences = PeriodicTablePreferences(
+                            form = tableForm,
+                            cellMetric = cellMetric,
+                            lanthanidesExpanded = lanthanidesExpanded,
+                            actinidesExpanded = actinidesExpanded,
+                            sortField = sortField,
+                            sortAscending = sortAscending,
+                            zoom = tableZoom,
+                        ),
+                        showControls = false,
+                        onPreferencesChange = onPreferencesChange,
+                        onElementClick = onElementClick,
+                        metricValue = metricResolver,
+                    )
+                }
             }
 
             else -> {

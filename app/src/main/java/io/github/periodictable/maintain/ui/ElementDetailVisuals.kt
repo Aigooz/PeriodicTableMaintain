@@ -64,6 +64,7 @@ internal fun ElementSampleImage(
     element: Element,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    overlayAccent: Color? = null,
 ) {
     val context = LocalContext.current
     val assetPath = image?.assetPath.orEmpty()
@@ -87,42 +88,81 @@ internal fun ElementSampleImage(
             contentScale = contentScale,
         )
     } else {
-        ProceduralElementBackdrop(element, modifier)
+        ProceduralElementBackdrop(element, modifier, overlayAccent)
     }
 }
 
 @Composable
-private fun ProceduralElementBackdrop(element: Element, modifier: Modifier) {
-    val accent = element.category.color
+private fun ProceduralElementBackdrop(
+    element: Element,
+    modifier: Modifier,
+    overlayAccent: Color?,
+) {
+    val accent = overlayAccent ?: element.category.color
     Canvas(
         modifier = modifier.background(
             Brush.linearGradient(
-                colors = listOf(
-                    accent.copy(alpha = 0.88f),
-                    Color(0xFF101820),
+                colorStops = arrayOf(
+                    0f to Color(0xFF18222B),
+                    0.42f to accent.copy(alpha = 0.72f),
+                    1f to Color(0xFF090C11),
                 ),
             ),
         ),
     ) {
-        val center = Offset(size.width * 0.68f, size.height * 0.52f)
+        val center = Offset(size.width * 0.70f, size.height * 0.47f)
         val base = size.minDimension
-        repeat(5) { index ->
-            drawCircle(
-                color = Color.White.copy(alpha = 0.12f + index * 0.025f),
-                radius = base * (0.15f + index * 0.095f),
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.34f),
+                    Color.Transparent,
+                ),
                 center = center,
-                style = Stroke(width = size.minDimension * 0.006f),
-            )
-        }
-        repeat(14) { index ->
-            val angle = index * 0.91f
-            val radius = base * (0.21f + (index % 5) * 0.08f)
+                radius = base * 0.62f,
+            ),
+            radius = base * 0.62f,
+            center = center,
+        )
+        repeat(4) { index ->
+            val radius = base * (0.18f + index * 0.105f)
+            val orbitScale = 0.92f - index * 0.09f
             drawCircle(
-                color = Color.White.copy(alpha = 0.5f),
-                radius = base * 0.008f,
-                center = center + Offset(cos(angle) * radius, sin(angle) * radius * 0.64f),
+                color = Color.White.copy(alpha = 0.11f + index * 0.018f),
+                radius = radius,
+                center = center,
+                style = Stroke(width = 1.1.dp.toPx()),
+            )
+            drawOval(
+                color = accent.copy(alpha = 0.22f + index * 0.025f),
+                topLeft = Offset(center.x - radius, center.y - radius * 0.42f),
+                size = Size(radius * 2f, radius * 0.84f * orbitScale),
+                style = Stroke(width = 1.dp.toPx()),
             )
         }
+        repeat(16) { index ->
+            val angle = index * 0.91f
+            val radius = base * (0.18f + (index % 5) * 0.085f)
+            val point = center + Offset(
+                cos(angle) * radius,
+                sin(angle) * radius * 0.45f,
+            )
+            drawCircle(
+                color = accent.copy(alpha = 0.16f),
+                radius = 5.5.dp.toPx(),
+                center = point,
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.74f),
+                radius = 1.35.dp.toPx(),
+                center = point,
+            )
+        }
+        drawCircle(
+            color = accent.copy(alpha = 0.95f),
+            radius = minOf(size.minDimension * 0.03f, 18.dp.toPx()),
+            center = center,
+        )
     }
 }
 

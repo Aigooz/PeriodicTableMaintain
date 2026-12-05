@@ -1,7 +1,9 @@
 package io.github.periodictable.maintain.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,9 +27,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -44,14 +49,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,11 +65,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -240,8 +245,6 @@ fun ReferenceTablesScreen(
     val categoryColors = remember(catalog.categories) {
         catalog.categories.associate { it.id to it.accent }
     }
-    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-
     fun clearFilters() {
         query = ""
         selectedCategoryId = null
@@ -254,36 +257,39 @@ fun ReferenceTablesScreen(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.38f),
+            color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Surface(
-                        modifier = Modifier.size(38.dp),
-                        shape = RoundedCornerShape(7.dp),
-                        color = MaterialTheme.colorScheme.tertiary,
-                        contentColor = MaterialTheme.colorScheme.onTertiary,
+                        modifier = Modifier.size(36.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.primary,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.TableChart,
                                 contentDescription = null,
-                                modifier = Modifier.size(21.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
                         Text(
                             text = "化学参考工具",
                             modifier = Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
@@ -296,18 +302,23 @@ fun ReferenceTablesScreen(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                        ),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            horizontalAlignment = Alignment.End,
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 "${filtered.size}/${catalog.tables.size}",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.tertiary,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                             Text(
                                 "工具",
@@ -326,45 +337,21 @@ fun ReferenceTablesScreen(
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("搜索分类、表名、列或内容") },
-                    placeholder = { Text("例如 离子、溶度积、pKa") },
-                    leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = null)
-                    },
-                    trailingIcon = if (query.isNotBlank()) {
-                        {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(
-                                    Icons.Default.Clear,
-                                    contentDescription = "清除参考工具搜索",
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = { focusManager.clearFocus() },
-                    ),
-                    shape = RoundedCornerShape(8.dp),
+                ReferenceSearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    onSearch = { focusManager.clearFocus() },
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FilterChip(
+                    ReferenceActionButton(
                         selected = showFilters,
                         onClick = { showFilters = !showFilters },
-                        label = { Text(if (showFilters) "收起分类" else "分类筛选") },
-                        leadingIcon = {
+                        label = if (showFilters) "收起分类" else "分类筛选",
+                        icon = {
                             Icon(
                                 if (activeFilters) {
                                     Icons.Default.FilterAlt
@@ -372,7 +359,7 @@ fun ReferenceTablesScreen(
                                     Icons.Default.FilterAltOff
                                 },
                                 contentDescription = null,
-                                modifier = Modifier.size(17.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         },
                     )
@@ -381,32 +368,37 @@ fun ReferenceTablesScreen(
                         onSortChange = { sort = it },
                     )
                     Spacer(Modifier.weight(1f))
-                    TextButton(
+                    ReferenceActionButton(
+                        selected = !tableLaunchMode,
                         onClick = { tableLaunchMode = !tableLaunchMode },
-                        contentPadding = PaddingValues(horizontal = 7.dp),
-                    ) {
+                        label = if (tableLaunchMode) "工具卡" else "横向表",
+                        icon = {
                         Icon(
                             Icons.Default.TableChart,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(16.dp),
                         )
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (tableLaunchMode) "工具卡" else "横向表")
-                    }
+                        },
+                    )
                 }
                 AnimatedVisibility(visible = showFilters) {
-                    FlowRow(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FilterChip(
+                        ReferenceCategoryChip(
+                            label = "全部",
                             selected = selectedCategoryId == null,
                             onClick = { selectedCategoryId = null },
-                            label = { Text("全部") },
                         )
                         catalog.categories.forEach { category ->
-                            FilterChip(
+                            ReferenceCategoryChip(
+                                label = category.title,
                                 selected = selectedCategoryId == category.id,
+                                accent = category.accent,
                                 onClick = {
                                     selectedCategoryId = if (
                                         selectedCategoryId == category.id
@@ -416,29 +408,17 @@ fun ReferenceTablesScreen(
                                         category.id
                                     }
                                 },
-                                label = { Text(category.title) },
-                                leadingIcon = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .background(category.accent, CircleShape),
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = category.accent.copy(
-                                        alpha = if (darkSurface) 0.34f else 0.18f,
-                                    ),
-                                ),
                             )
                         }
                         if (activeFilters) {
-                            TextButton(onClick = ::clearFilters) {
-                                Text("清除全部")
-                            }
+                            ReferenceClearAction(onClick = ::clearFilters)
                         }
                     }
                 }
             }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+            )
         }
 
         if (filtered.isEmpty()) {
@@ -521,24 +501,245 @@ fun ReferenceTablesScreen(
 }
 
 @Composable
+private fun ReferenceSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+) {
+    val shape = RoundedCornerShape(6.dp)
+    BasicTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f),
+                shape,
+            )
+            .semantics {
+                contentDescription = "搜索分类、表名、列或内容"
+            },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(
+            color = MaterialTheme.colorScheme.onSurface,
+        ),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        decorationBox = { innerTextField ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            "搜索分类、表名、列或内容 · 例：离子 / 溶度积 / pKa",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+                if (query.isNotBlank()) {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Clear,
+                            contentDescription = "清除参考工具搜索",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ReferenceActionButton(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    icon: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.46f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f)
+                },
+                RoundedCornerShape(4.dp),
+            )
+            .toggleable(
+                value = selected,
+                role = Role.Checkbox,
+                onValueChange = { onClick() },
+            )
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        icon()
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ReferenceCategoryChip(
+    label: String,
+    selected: Boolean,
+    accent: Color? = null,
+    onClick: () -> Unit,
+) {
+    val markerColor = accent ?: MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) {
+                    markerColor.copy(alpha = 0.64f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
+                },
+                RoundedCornerShape(4.dp),
+            )
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(markerColor, CircleShape),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ReferenceClearAction(onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.height(32.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp),
+    ) {
+        Text(
+            "清除全部",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun ReferenceSortMenu(
     sort: ReferenceSort,
     onSortChange: (ReferenceSort) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Box {
-        OutlinedButton(
-            onClick = { expanded = true },
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-            modifier = Modifier.heightIn(min = 40.dp),
+        Row(
+            modifier = Modifier
+                .height(34.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f),
+                    RoundedCornerShape(4.dp),
+                )
+                .clickable(role = Role.Button) { expanded = true }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.Sort,
                 contentDescription = null,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.width(4.dp))
-            Text(sort.displayName, maxLines = 1)
+            Text(
+                sort.displayName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Icon(
+                Icons.Default.ArrowDownward,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.outline,
+            )
         }
         DropdownMenu(
             expanded = expanded,
@@ -577,7 +778,6 @@ private fun ReferenceSortMenu(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReferenceToolCard(
     table: ReferenceTable,
@@ -589,146 +789,178 @@ private fun ReferenceToolCard(
     onToggleExpanded: () -> Unit,
     onLaunch: () -> Unit,
 ) {
-    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val previewRows = if (compactTable) table.rows.take(4) else table.rows.take(3)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(
-            0.8.dp,
-            accent.copy(alpha = if (darkSurface) 0.55f else 0.28f),
-        ),
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(accent.copy(alpha = if (darkSurface) 0.16f else 0.08f))
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.size(31.dp),
-                    shape = RoundedCornerShape(6.dp),
-                    color = accent.copy(alpha = 0.18f),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            (category?.title?.take(1) ?: "参"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        table.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${category?.title ?: "未分类"} · ${table.rows.size} 行 · " +
-                            "${table.columns.size} 列",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-                IconButton(
-                    onClick = onToggleExpanded,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        imageVector = if (expanded) {
-                            Icons.Default.ExpandLess
-                        } else {
-                            Icons.Default.ExpandMore
-                        },
-                        contentDescription = if (expanded) "收起${table.title}" else "展开${table.title}",
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                if (table.description.isNotBlank()) {
-                    Text(
-                        table.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (expanded) Int.MAX_VALUE else 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (table.tags.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        table.tags.take(if (expanded) Int.MAX_VALUE else 4).forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ) {
-                                Text(
-                                    tag,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-                ReferenceSpecializedView(
-                    table = table,
-                    accent = accent,
-                    previewRows = previewRows,
-                    compact = true,
+    val panelShape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(panelShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.88f),
+                panelShape,
+            )
+            .drawBehind {
+                drawRect(
+                    color = accent.copy(alpha = 0.88f),
+                    topLeft = Offset.Zero,
+                    size = size.copy(width = 2.dp.toPx()),
                 )
-                if (expanded) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Text(
-                        if (referenceHasSpecialView(table.id)) "交互视图" else "完整数据表",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (table.id == "solubility-matrix" && solubilityMatrix != null) {
-                        SolubilityMatrixView(solubilityMatrix)
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 13.dp, end = 5.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.TableChart,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = accent,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    table.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${category?.title ?: "未分类"} · ${table.rows.size} 行 · " +
+                        "${table.columns.size} 列",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(
+                onClick = onToggleExpanded,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Default.ExpandLess
                     } else {
-                        ReferenceSpecializedView(table = table, accent = accent)
-                    }
-                    if (table.sourceLabel.isNotBlank()) {
-                        Text(
-                            "来源：${table.sourceLabel}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                        Icons.Default.ExpandMore
+                    },
+                    contentDescription = if (expanded) "收起${table.title}" else "展开${table.title}",
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f),
+        )
+        Column(
+            modifier = Modifier.padding(start = 13.dp, end = 11.dp, top = 9.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            if (table.description.isNotBlank()) {
+                Text(
+                    table.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (table.tags.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        onClick = onToggleExpanded,
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                    ) {
-                        Text(if (expanded) "收起详情" else "查看详情")
+                    table.tags.take(if (expanded) Int.MAX_VALUE else 4).forEach { tag ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .background(
+                                        accent.copy(alpha = 0.68f),
+                                        CircleShape,
+                                    ),
+                            )
+                            Text(
+                                tag,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(
-                        onClick = onLaunch,
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                    ) {
-                        Text(if (expanded) "显示全部行" else "打开工具")
-                    }
+                }
+            }
+            ReferenceSpecializedView(
+                table = table,
+                accent = accent,
+                previewRows = previewRows,
+                compact = true,
+                compactColoredRows = true,
+            )
+            if (expanded) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f),
+                )
+                Text(
+                    if (referenceHasSpecialView(table.id)) "交互视图" else "完整数据表",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (table.id == "solubility-matrix" && solubilityMatrix != null) {
+                    SolubilityMatrixView(solubilityMatrix)
+                } else {
+                    ReferenceSpecializedView(
+                        table = table,
+                        accent = accent,
+                        compactColoredRows = true,
+                    )
+                }
+                if (table.sourceLabel.isNotBlank()) {
+                    Text(
+                        "来源：${table.sourceLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 1.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onToggleExpanded,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                ) {
+                    Text(
+                        if (expanded) "收起详情" else "查看详情",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = onLaunch,
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                ) {
+                    Text(
+                        if (expanded) "显示全部行" else "打开工具",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
         }
@@ -868,11 +1100,56 @@ private fun referenceHasSpecialView(tableId: String): Boolean = tableId in setOf
 )
 
 @Composable
+private fun ReferenceRowSelector(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = label,
+        modifier = Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.46f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
+                },
+                RoundedCornerShape(4.dp),
+            )
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        maxLines = 1,
+    )
+}
+
+@Composable
 private fun ReferenceSpecializedView(
     table: ReferenceTable,
     accent: Color,
     previewRows: List<ReferenceRow>? = null,
     compact: Boolean = false,
+    compactColoredRows: Boolean = false,
 ) {
     val rows = previewRows ?: table.rows
     when (table.id) {
@@ -908,7 +1185,12 @@ private fun ReferenceSpecializedView(
             compact = compact,
         )
         else -> if (compact) {
-            ReferencePreviewTable(table = table, accent = accent, rows = rows)
+            ReferencePreviewTable(
+                table = table,
+                accent = accent,
+                rows = rows,
+                compactColoredRows = compactColoredRows,
+            )
         } else {
             ReferenceFullTable(table = table, accent = accent)
         }
@@ -920,6 +1202,7 @@ private fun ReferencePreviewTable(
     table: ReferenceTable,
     accent: Color,
     rows: List<ReferenceRow>,
+    compactColoredRows: Boolean = false,
 ) {
     val scroll = rememberScrollState()
     Column(
@@ -927,18 +1210,26 @@ private fun ReferencePreviewTable(
             .fillMaxWidth()
             .horizontalScroll(scroll)
             .background(
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.54f),
-                RoundedCornerShape(5.dp),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.46f),
+                RoundedCornerShape(3.dp),
             ),
     ) {
-        ReferenceTableHeader(table.columns, accent)
+        ReferenceTableHeader(
+            columns = table.columns,
+            accent = accent,
+            compactColoredRows = compactColoredRows,
+        )
         rows.forEachIndexed { index, row ->
             if (index > 0) {
                 HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.66f),
                 )
             }
-            ReferenceTableRow(table.columns, row, accent)
+            ReferenceTableRow(
+                columns = table.columns,
+                row = row,
+                accent = accent,
+            )
         }
         if (rows.isEmpty()) {
             Text(
@@ -1059,15 +1350,10 @@ private fun ElectronConfigurationView(
                 items = selectableRows,
                 key = { _, row -> row.elementLabel },
             ) { index, row ->
-                FilterChip(
+                ReferenceRowSelector(
+                    label = shortElementLabel(row.elementLabel),
                     selected = index == safeIndex,
                     onClick = { selectedIndex = index },
-                    label = {
-                        Text(
-                            shortElementLabel(row.elementLabel),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    },
                 )
             }
         }
@@ -1263,15 +1549,10 @@ private fun EmissionSpectrumView(
                 items = selectableRows,
                 key = { _, row -> row.elementLabel },
             ) { index, row ->
-                FilterChip(
+                ReferenceRowSelector(
+                    label = shortElementLabel(row.elementLabel),
                     selected = index == safeIndex,
                     onClick = { selectedIndex = index },
-                    label = {
-                        Text(
-                            shortElementLabel(row.elementLabel),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    },
                 )
             }
         }
@@ -1302,8 +1583,8 @@ private fun IndicatorSeriesView(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f),
-                RoundedCornerShape(7.dp),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
+                RoundedCornerShape(4.dp),
             )
             .padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1330,8 +1611,8 @@ private fun IndicatorCard(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.48f),
-                RoundedCornerShape(6.dp),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.34f),
+                RoundedCornerShape(3.dp),
             )
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1533,8 +1814,8 @@ private fun PotentialSeriesView(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f),
-                RoundedCornerShape(7.dp),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
+                RoundedCornerShape(4.dp),
             )
             .padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -1751,8 +2032,8 @@ private fun MetricRankingView(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f),
-                RoundedCornerShape(7.dp),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
+                RoundedCornerShape(4.dp),
             )
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1888,8 +2169,8 @@ private fun ReferenceFullTable(
             .fillMaxWidth()
             .horizontalScroll(scroll)
             .background(
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
-                RoundedCornerShape(5.dp),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.38f),
+                RoundedCornerShape(3.dp),
             ),
     ) {
         ReferenceTableHeader(
@@ -1898,6 +2179,7 @@ private fun ReferenceFullTable(
             headerHeight = 34.dp,
             sortColumnIndex = sortColumnIndex,
             sortAscending = sortAscending,
+            compactColoredRows = true,
             onSortColumn = { index ->
                 if (sortColumnIndex == index) {
                     sortAscending = !sortAscending
@@ -1910,7 +2192,7 @@ private fun ReferenceFullTable(
         displayedRows.forEachIndexed { index, row ->
             if (index > 0) {
                 HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.66f),
                 )
             }
             ReferenceTableRow(table.columns, row, accent)
@@ -2060,11 +2342,26 @@ private fun ReferenceTableHeader(
     sortColumnIndex: Int? = null,
     sortAscending: Boolean = true,
     onSortColumn: ((Int) -> Unit)? = null,
+    compactColoredRows: Boolean = false,
 ) {
     Row(
         modifier = Modifier
             .height(headerHeight)
-            .background(accent.copy(alpha = 0.13f)),
+            .background(
+                if (compactColoredRows) {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.76f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+                },
+            )
+            .drawBehind {
+                drawLine(
+                    color = accent.copy(alpha = 0.72f),
+                    start = Offset(0f, size.height),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         columns.forEachIndexed { index, column ->
