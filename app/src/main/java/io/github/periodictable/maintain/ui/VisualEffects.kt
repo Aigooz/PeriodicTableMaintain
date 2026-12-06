@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.cos
@@ -35,15 +37,20 @@ internal fun PeriodicHeaderBackdrop(
     modifier: Modifier = Modifier,
     accent: Color = Color(0xFFFFC857),
 ) {
+    val ink = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        Color.White
+    } else {
+        Color.Black
+    }
     Canvas(modifier) {
         val drift = 0.35f
-        val gridAlpha = 0.045f
+        val gridAlpha = if (ink == Color.White) 0.045f else 0.055f
         val stepX = size.width / 18f
         val stepY = size.height / 7f
         for (index in 0..18) {
             val x = index * stepX
             drawLine(
-                color = Color.White.copy(alpha = gridAlpha),
+                color = ink.copy(alpha = gridAlpha),
                 start = Offset(x, 0f),
                 end = Offset(x, size.height),
                 strokeWidth = 1f,
@@ -52,7 +59,7 @@ internal fun PeriodicHeaderBackdrop(
         for (index in 0..7) {
             val y = index * stepY
             drawLine(
-                color = Color.White.copy(alpha = gridAlpha),
+                color = ink.copy(alpha = gridAlpha),
                 start = Offset(0f, y),
                 end = Offset(size.width, y),
                 strokeWidth = 1f,
@@ -63,7 +70,7 @@ internal fun PeriodicHeaderBackdrop(
             val x = size.width * (0.08f + ((index * 0.137f + drift * 0.035f) % 0.84f))
             val y = size.height * (0.12f + ((index * 0.183f) % 0.72f))
             drawCircle(
-                color = Color.White.copy(alpha = 0.18f),
+                color = ink.copy(alpha = 0.18f),
                 radius = (1.2f + (index % 3) * 0.45f).dp.toPx(),
                 center = Offset(
                     x + cos(angle).toFloat() * 3.dp.toPx(),
@@ -79,7 +86,7 @@ internal fun PeriodicHeaderBackdrop(
                 brush = Brush.linearGradient(
                     colors = listOf(
                         Color.Transparent,
-                        Color.White.copy(alpha = 0.16f),
+                        ink.copy(alpha = 0.16f),
                         Color.Transparent,
                     ),
                 ),

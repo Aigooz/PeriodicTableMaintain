@@ -15,3 +15,9 @@ keystore.properties
 **/__pycache__/
 *.py[cod]
 REA_ARTIFACT/
+.codex-*
+audit-*.png
+audit-*.xml
+original-*.png
+evidence-final/
+$null

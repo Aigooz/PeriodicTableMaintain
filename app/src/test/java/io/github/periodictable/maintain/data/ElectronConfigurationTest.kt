@@ -39,8 +39,15 @@ class ElectronConfigurationTest {
             ElectronConfiguration.displayConfiguration("1s2 2s2 2p2"),
         )
         assertEquals(
-            "[Rn] 5f¹⁴ 6d¹⁰ 7s² 7p⁶",
+            "[Rn] 5f¹⁴ 6d¹⁰ 7s² 7p⁶（预测值）",
             ElectronConfiguration.displayConfiguration("[Rn] 5f14 6d10 7s2 7p6 (predicted)"),
+        )
+        assertEquals(
+            "[Rn] 5f¹⁴ 6d¹⁰ 7s² 7p⁶",
+            ElectronConfiguration.displayConfiguration(
+                "[Rn] 5f14 6d10 7s2 7p6 (predicted)",
+                includeQualifier = false,
+            ),
         )
     }
 

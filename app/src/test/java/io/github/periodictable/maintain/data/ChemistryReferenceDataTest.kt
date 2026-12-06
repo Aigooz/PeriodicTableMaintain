@@ -16,31 +16,67 @@ class ChemistryReferenceDataTest {
         val data = parseBundled()
 
         assertEquals(0, data.rejectedRecords)
-        assertTrue(data.glossary.size >= 90)
-        assertTrue(data.reactions.size >= 100)
-        assertTrue(data.indicators.size >= 12)
-        assertTrue(data.constants.size >= 18)
-        assertTrue(data.electrochemicalSeries.size >= 40)
-        assertTrue(data.alkanes.size >= 15)
-        assertTrue(data.polycyclicAromatics.size >= 10)
-        assertTrue(data.qualitativeReactions.size >= 30)
+        assertEquals(150, data.glossary.size)
+        assertEquals(112, data.reactions.size)
+        assertEquals(15, data.indicators.size)
+        assertEquals(22, data.constants.size)
+        assertEquals(45, data.electrochemicalSeries.size)
+        assertEquals(14, data.alkanes.size)
+        assertEquals(18, data.polycyclicAromatics.size)
+        assertEquals(35, data.qualitativeReactions.size)
         assertEquals(
             data.solubilityRules.cations.size * data.solubilityRules.anions.size,
             data.solubilityRules.cells.size,
         )
         assertTrue(data.solubilityRules.isComplete)
+        assertEquals(586, data.primaryEntryCount)
+        assertEquals(
+            mapOf(
+                GlossaryDomain.ATOM_MOLECULE to 31,
+                GlossaryDomain.CHEMICAL_BOND to 20,
+                GlossaryDomain.THERMODYNAMICS to 30,
+                GlossaryDomain.ELECTROCHEMISTRY to 15,
+                GlossaryDomain.ORGANIC to 21,
+                GlossaryDomain.ANALYTICAL to 17,
+                GlossaryDomain.ACID_BASE to 16,
+            ),
+            data.glossary.groupingBy { it.domain }.eachCount(),
+        )
     }
 
     @Test
-    fun glossaryCoversAllRequiredDomainsAndHasUniqueTerms() {
-        val glossary = parseBundled().glossary
+    fun glossaryScreensCoverTheSameBundledTermsAndAllCategories() {
+        val jsonGlossary = parseBundled().glossary
+        val sourceGlossary = ChemicalGlossary.entries
 
         GlossaryDomain.entries.forEach { domain ->
-            assertTrue("$domain coverage", glossary.any { it.domain == domain })
+            assertTrue("$domain coverage", jsonGlossary.any { it.domain == domain })
         }
-        assertEquals(glossary.size, glossary.map { it.termZh }.distinct().size)
-        assertEquals(glossary.size, glossary.map { it.termEn.lowercase() }.distinct().size)
-        assertTrue(glossary.all { it.definition.length >= 8 })
+        ChemicalGlossaryCategory.entries.forEach { category ->
+            assertTrue("$category coverage", sourceGlossary.any { it.category == category })
+        }
+        assertEquals(7, GlossaryDomain.entries.size)
+        assertEquals(16, ChemicalGlossaryCategory.entries.size)
+        assertEquals(150, jsonGlossary.size)
+        assertEquals(368, sourceGlossary.size)
+        assertEquals(sourceGlossary.size, sourceGlossary.map { it.id }.distinct().size)
+
+        val sourceSearchTerms = sourceGlossary.flatMap { entry ->
+            buildList {
+                add(entry.chineseName)
+                add(entry.englishName)
+                addAll(entry.aliases)
+            }
+        }.map(::normalizeGlossarySearchText).toSet()
+        jsonGlossary.forEach { entry ->
+            assertTrue(
+                "${entry.termZh}/${entry.termEn} is missing from ChemicalGlossary",
+                normalizeGlossarySearchText(entry.termZh) in sourceSearchTerms ||
+                    normalizeGlossarySearchText(entry.termEn) in sourceSearchTerms,
+            )
+        }
+        assertTrue(jsonGlossary.all { it.definition.length >= 8 })
+        assertTrue(sourceGlossary.all { it.definition.length >= 8 })
     }
 
     @Test
@@ -81,6 +117,40 @@ class ChemistryReferenceDataTest {
     }
 
     @Test
+    fun chlorineThiosulfateReactionHasBalancedStoichiometry() {
+        val reaction = parseBundled().reactions.single {
+            it.id == "redox-thiosulfate-chlorine"
+        }
+
+        assertEquals(
+            "4Cl2 + S2O3^2- + 5H2O -> 8Cl^- + 2SO4^2- + 10H+",
+            reaction.equation,
+        )
+        assertEquals(ReactionCategory.REDOX, reaction.category)
+        val balanced = EquationBalancer.balance(reaction.equation).getOrThrow()
+        assertEquals(
+            listOf(4, 1, 5, 8, 2, 10),
+            balanced.reactantCoefficients + balanced.productCoefficients,
+        )
+    }
+
+    @Test
+    fun explicitProductCoefficientsAreNormalizedDuringBalancing() {
+        val balanced = EquationBalancer.balance(
+            "Cl2 + S2O3^2- + H2O -> 2Cl^- + SO4^2- + 2H+",
+        ).getOrThrow()
+
+        assertEquals(
+            listOf(4, 1, 5, 8, 2, 10),
+            balanced.reactantCoefficients + balanced.productCoefficients,
+        )
+        assertEquals(
+            "4Cl2 + S2O3^2- + 5H2O → 8Cl^- + 2SO4^2- + 10H^+",
+            balanced.text,
+        )
+    }
+
+    @Test
     fun indicatorsAndConstantsHaveUsableValues() {
         val data = parseBundled()
 
@@ -90,7 +160,17 @@ class ChemistryReferenceDataTest {
             assertTrue("${indicator.nameZh} pH", indicator.phMin < indicator.phMax)
             assertTrue("${indicator.nameZh} acid color", indicator.acidColor.isNotBlank())
             assertTrue("${indicator.nameZh} base color", indicator.baseColor.isNotBlank())
+            indicator.colorStops.forEach { stop ->
+                assertTrue("${indicator.nameZh} stop pH", stop.ph in 0.0..14.0)
+                assertTrue("${indicator.nameZh} stop color", stop.color.isNotBlank())
+            }
+            indicator.colorStops.zipWithNext().forEach { (left, right) ->
+                assertTrue("${indicator.nameZh} stops must be ordered", left.ph < right.ph)
+            }
         }
+        val universal = data.indicators.single { it.nameEn == "Universal indicator" }
+        assertEquals(5, universal.colorStops.size)
+        assertTrue(universal.colorStops.first().ph < universal.colorStops.last().ph)
         data.constants.forEach { constant ->
             assertTrue("${constant.symbol} value", constant.value.isFinite())
             assertTrue("${constant.symbol} unit", constant.unit.isNotBlank())
@@ -102,7 +182,8 @@ class ChemistryReferenceDataTest {
 
     @Test
     fun electrochemicalSeriesIsDescendingAndUnique() {
-        val series = parseBundled().electrochemicalSeries
+        val data = parseBundled()
+        val series = data.electrochemicalSeries
 
         assertEquals(series.size, series.map { it.id }.distinct().size)
         series.zipWithNext().forEach { (higher, lower) ->
@@ -112,6 +193,12 @@ class ChemistryReferenceDataTest {
             )
         }
         assertTrue(series.any { it.id == "h-plus-h2" && it.eStandardV == 0.0 })
+        assertEquals(
+            listOf("K", "Ca", "Na", "Mg", "Al", "Zn", "Fe", "Sn", "Pb", "H", "Cu", "Hg", "Ag", "Pt", "Au"),
+            data.metalActivitySeries.order.map { it.symbol },
+        )
+        assertTrue(data.metalActivitySeries.title.isNotBlank())
+        assertTrue(data.metalActivitySeries.note.contains("不等同"))
     }
 
     @Test
@@ -129,9 +216,22 @@ class ChemistryReferenceDataTest {
         assertEquals(SolubilityMark.P, table.result("Na+", "CO3^2-"))
         assertEquals(SolubilityMark.S, table.result("Ca2+", "OH-"))
         assertEquals(SolubilityMark.P, table.result("Ba2+", "OH-"))
+        assertEquals(SolubilityMark.S, table.result("Li+", "CO3^2-"))
+        assertEquals(SolubilityMark.I, table.result("Li+", "PO4^3-"))
+        assertEquals(SolubilityMark.NONE, table.result("Li+", "S^2-"))
         assertNotNull(table.cell("H+", "Cl-"))
         assertEquals(SolubilityMark.NONE, table.result("H+", "OH-"))
-        assertTrue(table.cells.count { it.result != SolubilityMark.NONE } >= 150)
+        assertEquals(160, table.cells.size)
+        assertEquals(155, table.cells.count { it.result != SolubilityMark.NONE })
+        assertEquals(5, table.cells.count { it.result == SolubilityMark.NONE })
+        assertEquals(
+            table.cells.size,
+            table.cells.map { it.cation to it.anion }.distinct().size,
+        )
+        assertEquals(
+            table.cations.size * table.anions.size,
+            table.cells.size,
+        )
     }
 
     @Test
@@ -168,19 +268,101 @@ class ChemistryReferenceDataTest {
         }
         assertTrue(alkanes.any { it.nameEn.equals("Isobutane", ignoreCase = true) })
         assertTrue(alkanes.any { it.nameEn.equals("Neopentane", ignoreCase = true) })
+        assertTrue(alkanes.none { it.nameEn == "2-Methylpropane" })
+        assertTrue(alkanes.none { it.nameEn == "2-Methylbutane" })
+        assertTrue(alkanes.none { it.nameEn == "2,2-Dimethylpropane" })
+        assertTrue(alkanes.single { it.nameEn == "Isobutane" }.synonyms.contains("2-methylpropane"))
+        assertTrue(alkanes.single { it.nameEn == "Isopentane" }.synonyms.contains("2-methylbutane"))
+        assertTrue(alkanes.single { it.nameEn == "Neopentane" }.synonyms.contains("2,2-dimethylpropane"))
+    }
+
+    @Test
+    fun polycyclicAromaticsCoverTheOriginalSourceSet() {
+        val names = parseBundled().polycyclicAromatics
+            .map { normalizePahName(it.nameEn) }
+            .toSet()
+        val sourceNames = setOf(
+            "Naphthalene",
+            "Acenaphthene",
+            "Fluorene",
+            "Phenanthrene",
+            "Anthracene",
+            "Fluoranthene",
+            "Pyrene",
+            "Benzo(α)anthracene",
+            "Chrysene",
+            "Benzo(b)Fluoranthene",
+            "Benzo(k)Fluoranthene",
+            "Dibenzo(a,h)anthracene",
+            "Benzo(ghi)perylene",
+            "Indeno(1,2,3-cd)pyrene",
+        ).map { normalizePahName(it) }.toSet()
+
+        assertTrue(names.containsAll(sourceNames))
+    }
+
+    @Test
+    fun stableIdentifiersAreUniqueAcrossCollections() {
+        val data = parseBundled()
+
+        assertEquals(data.glossary.size, data.glossary.map { it.termZh }.distinct().size)
+        assertEquals(data.glossary.size, data.glossary.map { it.termEn.lowercase() }.distinct().size)
+        assertEquals(data.reactions.size, data.reactions.map { it.id }.distinct().size)
+        assertEquals(data.indicators.size, data.indicators.map { it.nameZh }.distinct().size)
+        assertEquals(data.indicators.size, data.indicators.map { it.nameEn.lowercase() }.distinct().size)
+        assertEquals(
+            data.constants.size,
+            data.constants.map { it.symbol to it.nameEn.lowercase() }.distinct().size,
+        )
+        assertEquals(data.constants.size, data.constants.map { it.nameEn.lowercase() }.distinct().size)
+        assertEquals(
+            data.electrochemicalSeries.size,
+            data.electrochemicalSeries.map { it.id }.distinct().size,
+        )
+        assertEquals(
+            data.solubilityRules.cells.size,
+            data.solubilityRules.cells.map { it.cation to it.anion }.distinct().size,
+        )
+        assertEquals(data.alkanes.size, data.alkanes.map { it.nameEn.lowercase() }.distinct().size)
+        assertEquals(
+            data.polycyclicAromatics.size,
+            data.polycyclicAromatics.map { it.nameEn.lowercase() }.distinct().size,
+        )
+        assertEquals(
+            data.qualitativeReactions.size,
+            data.qualitativeReactions.map { it.id }.distinct().size,
+        )
+        assertEquals(
+            data.metalActivitySeries.order.size,
+            data.metalActivitySeries.order.map { it.symbol }.distinct().size,
+        )
     }
 
     @Test
     fun qualitativeReactionsHaveRequiredFieldsAndUniqueIds() {
         val reactions = parseBundled().qualitativeReactions
+        val allowedTargetTypes = setOf("离子", "分子", "气体", "元素")
 
         assertEquals(reactions.size, reactions.map { it.id }.distinct().size)
-        assertTrue(reactions.any { it.targetType == "离子" })
-        assertTrue(reactions.any { it.targetType == "气体" })
+        assertEquals(allowedTargetTypes, reactions.map { it.targetType }.toSet())
         reactions.forEach { reaction ->
             assertTrue("${reaction.id}: target", reaction.target.isNotBlank())
+            assertTrue("${reaction.id}: target type", reaction.targetType in allowedTargetTypes)
             assertTrue("${reaction.id}: reagent", reaction.reagent.isNotBlank())
             assertTrue("${reaction.id}: observation", reaction.observation.isNotBlank())
+            assertTrue("${reaction.id}: note", reaction.note.isNotBlank())
+            if (reaction.equation.isNotBlank()) {
+                assertTrue(
+                    "${reaction.id}: equation arrow",
+                    reaction.equation.contains("->") ||
+                        reaction.equation.contains("→") ||
+                        reaction.equation.contains("⇌"),
+                )
+                assertTrue(
+                    "${reaction.id}: equation should balance",
+                    equationIsConsistent(reaction.equation),
+                )
+            }
         }
     }
 
@@ -224,9 +406,11 @@ class ChemistryReferenceDataTest {
             "alkanes",
             "polycyclicAromatics",
             "qualitativeReactions",
+            "metalActivitySeries",
         ).forEach { key ->
             assertTrue("missing $key", root.has(key))
         }
+        assertTrue(root.getAsJsonObject("solubilityRules").has("cells"))
         assertTrue("JSON should contain Chinese text", json.contains("甲烷"))
     }
 
@@ -248,6 +432,9 @@ class ChemistryReferenceDataTest {
             ?.let { if (it.isEmpty()) 1 else it.toInt() } ?: 0
         return carbon * 12.011 + hydrogen * 1.008
     }
+
+    private fun normalizePahName(name: String): String =
+        name.replace('(', '[').replace(')', ']').replace('α', 'a').lowercase()
 
     private fun locateAsset(name: String): File {
         val candidates = listOf(

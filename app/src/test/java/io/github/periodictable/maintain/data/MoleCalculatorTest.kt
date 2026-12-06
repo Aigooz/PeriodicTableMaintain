@@ -48,9 +48,214 @@ class MoleCalculatorTest {
     fun inputParsingAcceptsChineseAndAsciiDecimalCommas() {
         assertEquals(12.5, MoleCalculator.parseInput("12,5") ?: 0.0, 1e-12)
         assertEquals(12.5, MoleCalculator.parseInput(" 12，5 ") ?: 0.0, 1e-12)
+        assertEquals(1500.0, MoleCalculator.parseInput("1,5e3") ?: 0.0, 1e-12)
+        assertEquals(0.001, MoleCalculator.parseInput("0，001") ?: 0.0, 1e-15)
         assertEquals(0.001, MoleCalculator.parseInput("1e-3") ?: 0.0, 1e-15)
         assertEquals(null, MoleCalculator.parseInput(""))
         assertNull(MoleCalculator.parseInput("abc"))
+    }
+
+    @Test
+    fun inputParsingRejectsNonFiniteAndAmbiguousGroupedValues() {
+        assertNull(MoleCalculator.parseInput("1e309"))
+        assertNull(MoleCalculator.parseInput("-1e309"))
+        assertNull(MoleCalculator.parseInput("Infinity"))
+        assertNull(MoleCalculator.parseInput("NaN"))
+        assertNull(MoleCalculator.parseInput("1,000"))
+        assertNull(MoleCalculator.parseInput("1，000"))
+        assertNull(MoleCalculator.parseInput("1,2,3"))
+        assertNull(MoleCalculator.parseInput("1.2,3"))
+    }
+
+    @Test
+    fun allNumericCalculationEntryPointsRejectNonFiniteInputs() {
+        val calls: List<Pair<String, (Double) -> Result<*>>> = listOf(
+            "molesFromMass 质量" to { value -> MoleCalculator.molesFromMass(value, 1.0) },
+            "molesFromMass 摩尔质量" to { value -> MoleCalculator.molesFromMass(1.0, value) },
+            "massFromMoles 物质的量" to { value -> MoleCalculator.massFromMoles(value, 1.0) },
+            "massFromMoles 摩尔质量" to { value -> MoleCalculator.massFromMoles(1.0, value) },
+            "particlesFromMoles" to MoleCalculator::particlesFromMoles,
+            "molesFromParticles" to MoleCalculator::molesFromParticles,
+            "solution 质量" to { value -> MoleCalculator.solution(mass = value, molarMass = 1.0) },
+            "solution 物质的量" to { value -> MoleCalculator.solution(moles = value, volumeLiters = 1.0) },
+            "solution 摩尔质量" to { value -> MoleCalculator.solution(mass = 1.0, molarMass = value) },
+            "solution 体积" to { value -> MoleCalculator.solution(moles = 1.0, volumeLiters = value) },
+            "solution 浓度" to { value ->
+                MoleCalculator.solution(concentration = value, volumeLiters = 1.0)
+            },
+            "solution 摩尔浓度" to { value ->
+                MoleCalculator.solution(molarity = value, volumeLiters = 1.0)
+            },
+            "dilution 初始浓度" to { value ->
+                MoleCalculator.dilution(
+                    initialMolarity = value,
+                    initialVolumeLiters = 1.0,
+                    finalMolarity = 1.0,
+                )
+            },
+            "dilution 初始体积" to { value ->
+                MoleCalculator.dilution(
+                    initialMolarity = 1.0,
+                    initialVolumeLiters = value,
+                    finalMolarity = 1.0,
+                )
+            },
+            "dilution 目标浓度" to { value ->
+                MoleCalculator.dilution(
+                    initialMolarity = 1.0,
+                    initialVolumeLiters = 1.0,
+                    finalMolarity = value,
+                )
+            },
+            "dilution 目标体积" to { value ->
+                MoleCalculator.dilution(
+                    initialMolarity = 1.0,
+                    initialVolumeLiters = 1.0,
+                    finalVolumeLiters = value,
+                )
+            },
+            "idealGas 压强" to { value ->
+                MoleCalculator.idealGas(
+                    pressureKpa = value,
+                    volumeLiters = 1.0,
+                    temperatureKelvin = 1.0,
+                )
+            },
+            "idealGas 体积" to { value ->
+                MoleCalculator.idealGas(
+                    pressureKpa = 1.0,
+                    volumeLiters = value,
+                    temperatureKelvin = 1.0,
+                )
+            },
+            "idealGas 温度" to { value ->
+                MoleCalculator.idealGas(
+                    pressureKpa = 1.0,
+                    volumeLiters = 1.0,
+                    temperatureKelvin = value,
+                )
+            },
+            "idealGas 物质的量" to { value ->
+                MoleCalculator.idealGas(
+                    pressureKpa = 1.0,
+                    volumeLiters = 1.0,
+                    temperatureKelvin = 1.0,
+                    moles = value,
+                )
+            },
+            "idealGasPressure" to { value ->
+                MoleCalculator.idealGasPressure(1.0, 1.0, value)
+            },
+            "idealGasVolume" to { value ->
+                MoleCalculator.idealGasVolume(1.0, 1.0, value)
+            },
+            "idealGasMoles" to { value ->
+                MoleCalculator.idealGasMoles(1.0, 1.0, value)
+            },
+            "idealGasTemperature" to { value ->
+                MoleCalculator.idealGasTemperature(1.0, 1.0, value)
+            },
+            "phFromConcentration" to MoleCalculator::phFromConcentration,
+            "concentrationFromPh" to MoleCalculator::concentrationFromPh,
+            "percentYield 实际产量" to { value -> MoleCalculator.percentYield(value, 1.0) },
+            "percentYield 理论产量" to { value -> MoleCalculator.percentYield(1.0, value) },
+            "limitingReagent 物质的量" to { value ->
+                MoleCalculator.limitingReagent(listOf("A" to value), listOf(1.0))
+            },
+            "limitingReagent 化学计量数" to { value ->
+                MoleCalculator.limitingReagent(listOf("A" to 1.0), listOf(value))
+            },
+            "limitingReagent 四参数 A 物质的量" to { value ->
+                MoleCalculator.limitingReagent(value, 1.0, 1.0, 1.0)
+            },
+            "limitingReagent 四参数 A 系数" to { value ->
+                MoleCalculator.limitingReagent(1.0, value, 1.0, 1.0)
+            },
+            "limitingReagent 四参数 B 物质的量" to { value ->
+                MoleCalculator.limitingReagent(1.0, 1.0, value, 1.0)
+            },
+            "limitingReagent 四参数 B 系数" to { value ->
+                MoleCalculator.limitingReagent(1.0, 1.0, 1.0, value)
+            },
+            "massPercent 溶质质量" to { value -> MoleCalculator.massPercent(value, 1.0) },
+            "massPercent 溶液质量" to { value -> MoleCalculator.massPercent(1.0, value) },
+            "ppm 溶质质量" to { value -> MoleCalculator.ppm(value, 1.0) },
+            "ppm 溶液质量" to { value -> MoleCalculator.ppm(1.0, value) },
+            "massFractionFromMolarity 浓度" to { value ->
+                MoleCalculator.massFractionFromMolarity(value, 1.0, 1.0)
+            },
+            "massFractionFromMolarity 摩尔质量" to { value ->
+                MoleCalculator.massFractionFromMolarity(1.0, value, 1.0)
+            },
+            "massFractionFromMolarity 密度" to { value ->
+                MoleCalculator.massFractionFromMolarity(1.0, 1.0, value)
+            },
+            "molarityFromMassFraction 质量分数" to { value ->
+                MoleCalculator.molarityFromMassFraction(value, 1.0, 1.0)
+            },
+            "molarityFromMassFraction 密度" to { value ->
+                MoleCalculator.molarityFromMassFraction(1.0, value, 1.0)
+            },
+            "molarityFromMassFraction 摩尔质量" to { value ->
+                MoleCalculator.molarityFromMassFraction(1.0, 1.0, value)
+            },
+        )
+        val nonFiniteValues = listOf(
+            Double.NaN,
+            Double.POSITIVE_INFINITY,
+            Double.NEGATIVE_INFINITY,
+        )
+
+        nonFiniteValues.forEach { nonFinite ->
+            calls.forEach { (label, call) ->
+                val result = call(nonFinite)
+                assertTrue("$label 应拒绝 $nonFinite", result.isFailure)
+                assertTrue(
+                    "$label 应报告非有限数值，实际为 ${result.exceptionOrNull()?.message}",
+                    result.exceptionOrNull()?.message.orEmpty().contains("有限数值"),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun verySmallAndVeryLargeFiniteValuesRemainUsable() {
+        val parsedMaximum = MoleCalculator.parseInput(Double.MAX_VALUE.toString())
+        val parsedMinimum = MoleCalculator.parseInput(Double.MIN_VALUE.toString())
+
+        assertEquals(Double.MAX_VALUE, parsedMaximum ?: 0.0, 0.0)
+        assertEquals(Double.MIN_VALUE, parsedMinimum ?: 0.0, 0.0)
+        assertEquals(1.0e308, MoleCalculator.parseInput("1e308") ?: 0.0, 0.0)
+        assertEquals(
+            1.0,
+            MoleCalculator.molesFromMass(1.0e300, 1.0e300).getOrThrow().moles,
+            1e-12,
+        )
+        assertEquals(
+            1.0,
+            MoleCalculator.massFromMoles(1.0e-12, 1.0e12).getOrThrow().mass,
+            1e-12,
+        )
+    }
+
+    @Test
+    fun finiteInputsThatOverflowDerivedResultsReturnFailure() {
+        val failures = listOf(
+            MoleCalculator.particlesFromMoles(Double.MAX_VALUE),
+            MoleCalculator.molesFromMass(Double.MAX_VALUE, Double.MIN_VALUE),
+            MoleCalculator.massFromMoles(Double.MAX_VALUE, Double.MAX_VALUE),
+            MoleCalculator.percentYield(Double.MAX_VALUE, Double.MIN_VALUE),
+            MoleCalculator.molarityFromMassFraction(
+                massFractionPercent = 100.0,
+                densityGramsPerMilliliter = Double.MAX_VALUE,
+                molarMass = Double.MIN_VALUE,
+            ),
+        )
+
+        failures.forEach { result ->
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("有限数值"))
+        }
     }
 
     @Test
@@ -161,6 +366,47 @@ class MoleCalculatorTest {
     }
 
     @Test
+    fun solutionRejectsContradictoryConcentrationMolesAndVolume() {
+        val failure = MoleCalculator.solution(
+            concentration = 1.0,
+            moles = 2.0,
+            volumeLiters = 1.0,
+        ).exceptionOrNull()
+
+        assertNotNull(failure)
+        assertTrue(failure?.message?.contains("已知量相互矛盾") == true)
+        assertTrue(failure?.message?.contains("浓度×体积") == true)
+        assertTrue(failure?.message?.contains("请删除或修正") == true)
+    }
+
+    @Test
+    fun solutionRejectsContradictionBetweenMassAndConcentrationVolume() {
+        val failure = MoleCalculator.solution(
+            mass = 36.03,
+            molarMass = 18.015,
+            concentration = 1.0,
+            volumeLiters = 1.0,
+        ).exceptionOrNull()
+
+        assertNotNull(failure)
+        assertTrue(failure?.message?.contains("已知量相互矛盾") == true)
+        assertTrue(failure?.message?.contains("质量÷摩尔质量") == true)
+    }
+
+    @Test
+    fun solutionAcceptsSmallDifferencesFromRoundedExerciseValues() {
+        val result = MoleCalculator.solution(
+            mass = 18.0,
+            molarMass = 18.015,
+            concentration = 1.0,
+            volumeLiters = 1.0,
+        ).getOrThrow()
+
+        assertEquals(1.0, result.volumeLiters ?: 0.0, 1e-12)
+        assertEquals(1.0, result.molarity ?: 0.0, 1e-12)
+    }
+
+    @Test
     fun solutionRequiresEnoughIndependentInputs() {
         val failure = MoleCalculator.solution(moles = 1.0).exceptionOrNull()
         assertNotNull(failure)
@@ -189,6 +435,25 @@ class MoleCalculatorTest {
             assertEquals(0.1, result.finalMolarity ?: 0.0, 1e-9)
             assertEquals(1.0, result.finalVolumeLiters ?: 0.0, 1e-9)
         }
+    }
+
+    @Test
+    fun dilutionRejectsOverdeterminedContradictoryOrRedundantInputs() {
+        val contradictory = MoleCalculator.dilution(
+            initialMolarity = 2.0,
+            initialVolumeLiters = 0.05,
+            finalMolarity = 0.2,
+            finalVolumeLiters = 1.0,
+        ).exceptionOrNull()
+        val redundant = MoleCalculator.dilution(
+            initialMolarity = 2.0,
+            initialVolumeLiters = 0.05,
+            finalMolarity = 0.1,
+            finalVolumeLiters = 1.0,
+        ).exceptionOrNull()
+
+        assertTrue(contradictory?.message?.contains("已知量相互矛盾") == true)
+        assertTrue(redundant?.message?.contains("过定") == true)
     }
 
     @Test
@@ -284,6 +549,25 @@ class MoleCalculatorTest {
                 molarMass = 58.44,
             ).isFailure,
         )
+    }
+
+    @Test
+    fun limitingReagentUsesTheSmallestStoichiometricRatio() {
+        val result = MoleCalculator.limitingReagent(
+            amounts = listOf("H2" to 3.0, "O2" to 2.0),
+            stoichiometricCoefficients = listOf(2.0, 1.0),
+        ).getOrThrow()
+
+        assertEquals("H2", result.limitingReagent)
+        assertEquals(1.5, result.extent, 1e-12)
+        assertEquals(1.5, result.ratios.getValue("H2"), 1e-12)
+        assertEquals(2.0, result.ratios.getValue("O2"), 1e-12)
+    }
+
+    @Test
+    fun percentYieldReportsMeasuredYieldWithoutHidingOverHundredResults() {
+        assertEquals(80.0, MoleCalculator.percentYield(8.0, 10.0).getOrThrow(), 1e-12)
+        assertEquals(110.0, MoleCalculator.percentYield(11.0, 10.0).getOrThrow(), 1e-12)
     }
 
     @Test

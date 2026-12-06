@@ -10,7 +10,7 @@ enum class EquationArrow(val displaySymbol: String) {
 
 private fun chargeText(charge: Int): String = when {
     charge == 0 -> ""
-    charge.absoluteValue == 1 -> if (charge > 0) "+" else "-"
+    charge.absoluteValue == 1 -> if (charge > 0) "^+" else "^-"
     else -> "^${charge.absoluteValue}${if (charge > 0) "+" else "-"}"
 }
 
@@ -176,24 +176,7 @@ object EquationBalancer {
         require(!Regex("""(^\s*\+)|(\s+\+\s*$)""").containsMatchIn(side)) {
             "加号两侧必须都有物质"
         }
-        val spacedSeparators = topLevelIndices(side) { index ->
-            side[index] == '+' &&
-                index > 0 && side[index - 1].isWhitespace() &&
-                index + 1 < side.length && side[index + 1].isWhitespace()
-        }
-        val useSpaced = spacedSeparators.isNotEmpty()
-        val separators = if (useSpaced) {
-            spacedSeparators
-        } else {
-            topLevelIndices(side) { index ->
-                side[index] == '+' &&
-                    index > 0 &&
-                    !side[index - 1].isWhitespace() &&
-                    index + 1 < side.length &&
-                    !side[index + 1].isWhitespace() &&
-                    side[index - 1] != '^'
-            }
-        }
+        val separators = topLevelIndices(side) { index -> isTermSeparator(side, index) }
         val terms = mutableListOf<String>()
         var start = 0
         separators.forEach { separator ->
@@ -203,6 +186,36 @@ object EquationBalancer {
         terms += side.substring(start).trim()
         require(terms.none { it.isEmpty() }) { "加号两侧必须都有物质" }
         return terms
+    }
+
+    private fun isTermSeparator(text: String, index: Int): Boolean {
+        if (text[index] != '+') return false
+
+        var exponentStart = index - 1
+        while (exponentStart >= 0 && text[exponentStart].isDigit()) exponentStart--
+        if (exponentStart >= 0 && text[exponentStart] == '^') return false
+
+        val attachedToLeft = index > 0 && !text[index - 1].isWhitespace()
+        if (!attachedToLeft) return true
+        if (index + 1 >= text.length) return false
+
+        var next = index + 1
+        while (next < text.length && text[next].isWhitespace()) next++
+        if (next >= text.length) return false
+
+        // In "Fe3+ + ..." the first plus is a charge and the second is the separator.
+        if (text[next] == '+') return false
+        if (isStateSymbolAt(text, next)) return false
+
+        // "H2+ O2", "H2 +O2", and "H2+O2" all use the plus as a term separator.
+        return true
+    }
+
+    private fun isStateSymbolAt(text: String, start: Int): Boolean {
+        if (start >= text.length || text[start] != '(') return false
+        val close = text.indexOf(')', start + 1)
+        if (close < 0) return false
+        return text.substring(start + 1, close).lowercase() in STATE_SYMBOLS
     }
 
     private fun topLevelIndices(text: String, predicate: (Int) -> Boolean): List<Int> {
@@ -228,6 +241,9 @@ object EquationBalancer {
         val coefficientMatch = Regex("""^(\d{1,9})\s*(.+)$""").matchEntire(trimmed)
         val inputCoefficient = coefficientMatch?.groupValues?.get(1)?.toIntOrNull()
         require(inputCoefficient == null || inputCoefficient > 0) { "物质前的系数必须是正整数" }
+        require(inputCoefficient == null || inputCoefficient <= MAX_ATOM_COUNT) {
+            "物质前的系数（计数）不能超过 $MAX_ATOM_COUNT"
+        }
         var body = coefficientMatch?.groupValues?.get(2)?.trim() ?: trimmed
         body = body.filterNot { it.isWhitespace() }
         require(body.length <= MAX_FORMULA_LENGTH + 16) { "化学式过长" }
@@ -285,12 +301,18 @@ object EquationBalancer {
             if (withoutSign.equals("e", ignoreCase = true)) {
                 return ChargeResult("e", sign)
             }
-            val simpleIon = Regex("""^([A-Z][a-z]?)([2-9])$""").matchEntire(withoutSign)
+            val simpleIon = Regex("""^([A-Z][a-z]?)(\d{1,2})$""").matchEntire(withoutSign)
             if (simpleIon != null) {
                 val symbol = simpleIon.groupValues[1]
                 val magnitude = simpleIon.groupValues[2].toInt()
-                if (VALID_ELEMENTS.contains(symbol)) {
-                    return ChargeResult(symbol, sign * magnitude)
+                if (VALID_ELEMENTS.contains(symbol) && magnitude in 2..MAX_CHARGE) {
+                    val signText = if (sign > 0) "+" else "-"
+                    require(sign > 0 && symbol !in NONMETAL_OR_METALLOID_ELEMENTS) {
+                        "离子“$value”无法区分元素式“$withoutSign”与该元素的多价离子，" +
+                            "请使用 ^ 明确，例如 $symbol^$magnitude$signText" +
+                            " 或 $withoutSign^$signText"
+                    }
+                    return ChargeResult(symbol, magnitude)
                 }
             }
             return ChargeResult(withoutSign, sign)
@@ -419,34 +441,49 @@ object EquationBalancer {
                     while (index < value.length && value[index] in SUPERSCRIPT_DIGITS) index++
                     val digits = value.substring(start, index).map { SUPERSCRIPT_DIGITS.getValue(it) }
                         .joinToString("")
-                    if (index < value.length && (value[index] == '⁺' || value[index] == '⁻')) {
-                        builder.append('^').append(digits)
+                    val sign = value.getOrNull(index)?.let(::normalizedChargeSign)
+                    if (sign != null) {
+                        if (builder.lastOrNull() != '^') builder.append('^')
+                        builder.append(digits).append(sign)
+                        index++
                     } else {
                         builder.append(digits)
                     }
                 }
                 char == '⁺' -> {
-                    builder.append("^+")
+                    appendChargeSign(builder, '+')
                     index++
                 }
                 char == '⁻' -> {
-                    builder.append("^-")
+                    appendChargeSign(builder, '-')
                     index++
                 }
                 char in SUBSCRIPT_DIGITS -> {
                     builder.append(SUBSCRIPT_DIGITS.getValue(char))
                     index++
                 }
-                char == '（' -> {
-                    builder.append('(')
-                    index++
-                }
-                char == '）' -> {
-                    builder.append(')')
+                char in '\uFF01'..'\uFF5E' -> {
+                    builder.append((char.code - FULLWIDTH_ASCII_OFFSET).toChar())
                     index++
                 }
                 char == '−' -> {
                     builder.append('-')
+                    index++
+                }
+                char == '﹣' || char == '‑' || char == '–' || char == '—' -> {
+                    builder.append('-')
+                    index++
+                }
+                char == '﹢' -> {
+                    builder.append('+')
+                    index++
+                }
+                char == '﹙' -> {
+                    builder.append('(')
+                    index++
+                }
+                char == '﹚' -> {
+                    builder.append(')')
                     index++
                 }
                 else -> {
@@ -456,29 +493,69 @@ object EquationBalancer {
             }
         }
         return builder.toString()
+            .replace("<-->", "⇌")
+            .replace("<==>", "⇌")
+            .replace("<->", "⇌")
+            .replace("<=>", "⇌")
+            .replace('⇄', '⇌')
+            .replace('⇋', '⇌')
+            .replace('⇆', '⇌')
+            .replace('⇔', '⇌')
             .replace('↔', '⇌')
+            .replace('⟷', '⇌')
+            .replace('⟺', '⇌')
+            .replace("-->", "→")
+            .replace("==>", "→")
+            .replace("->", "→")
+            .replace("=>", "→")
             .replace('⟶', '→')
             .replace('⟹', '→')
+            .replace('⇒', '→')
+            .replace('➔', '→')
+            .replace('➜', '→')
+            .replace('➝', '→')
+            .replace('➞', '→')
+            .replace('➡', '→')
+            .replace('⇀', '→')
+            .replace('⇾', '→')
+            .replace('⭢', '→')
+    }
+
+    private fun normalizedChargeSign(char: Char): Char? = when (char) {
+        '+', '⁺', '＋', '﹢' -> '+'
+        '-', '⁻', '−', '－', '﹣', '‑', '–', '—' -> '-'
+        else -> null
+    }
+
+    private fun appendChargeSign(builder: StringBuilder, sign: Char) {
+        var cursor = builder.lastIndex
+        if (cursor >= 0 && builder[cursor].isDigit()) {
+            cursor--
+            while (cursor >= 0 && builder[cursor].isDigit()) cursor--
+            if (cursor >= 0 && builder[cursor] == '^') {
+                builder.append(sign)
+                return
+            }
+        }
+        if (builder.lastOrNull() == '^') {
+            builder.append(sign)
+        } else {
+            builder.append('^').append(sign)
+        }
     }
 
     private fun findArrow(value: String): Triple<Int, Int, EquationArrow>? {
-        val candidates = listOf(
-            ArrowCandidate("->", EquationArrow.FORWARD),
-            ArrowCandidate("→", EquationArrow.FORWARD),
-            ArrowCandidate("⇌", EquationArrow.REVERSIBLE),
-        ).mapNotNull { candidate ->
-            val index = value.indexOf(candidate.text)
-            if (index >= 0) candidate to index else null
+        val candidates = buildList {
+            value.forEachIndexed { index, char ->
+                when (char) {
+                    '→', '=' -> add(Triple(index, index + 1, EquationArrow.FORWARD))
+                    '⇌' -> add(Triple(index, index + 1, EquationArrow.REVERSIBLE))
+                }
+            }
         }
         if (candidates.isNotEmpty()) {
             require(candidates.size == 1) { "化学方程式中只能有一个反应箭头" }
-            val (candidate, index) = candidates.single()
-            return Triple(index, index + candidate.text.length, candidate.arrow)
-        }
-        val equals = value.indices.filter { value[it] == '=' }
-        if (equals.isNotEmpty()) {
-            require(equals.size == 1) { "化学方程式中只能有一个反应箭头" }
-            return Triple(equals.single(), equals.single() + 1, EquationArrow.FORWARD)
+            return candidates.single()
         }
         return null
     }
@@ -562,8 +639,6 @@ object EquationBalancer {
             }
     }
 
-    private data class ArrowCandidate(val text: String, val arrow: EquationArrow)
-
     private data class BigRational(
         val numerator: BigInteger,
         val denominator: BigInteger,
@@ -609,8 +684,10 @@ object EquationBalancer {
         }
     }
 
-    private val HYDRATE_SEPARATORS = setOf('·', '*', '•', '.')
+    private val HYDRATE_SEPARATORS = setOf('·', '⋅', '・', '*', '•', '.')
     private const val MAX_NESTING_DEPTH = 20
+    private const val FULLWIDTH_ASCII_OFFSET = 0xFEE0
+    private val STATE_SYMBOLS = setOf("s", "l", "g", "aq")
 
     private val SUBSCRIPT_DIGITS = mapOf(
         '₀' to '0', '₁' to '1', '₂' to '2', '₃' to '3', '₄' to '4',
@@ -619,6 +696,12 @@ object EquationBalancer {
     private val SUPERSCRIPT_DIGITS = mapOf(
         '⁰' to "0", '¹' to "1", '²' to "2", '³' to "3", '⁴' to "4",
         '⁵' to "5", '⁶' to "6", '⁷' to "7", '⁸' to "8", '⁹' to "9",
+    )
+
+    private val NONMETAL_OR_METALLOID_ELEMENTS = setOf(
+        "H", "He", "B", "C", "N", "O", "F", "Ne", "Si", "P", "S", "Cl",
+        "Ar", "Ge", "As", "Se", "Br", "Kr", "Sb", "Te", "I", "Xe", "Po",
+        "At", "Rn", "Ts", "Og",
     )
 
     private val VALID_ELEMENTS = setOf(

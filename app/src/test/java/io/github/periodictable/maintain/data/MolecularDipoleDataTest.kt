@@ -16,6 +16,10 @@ class MolecularDipoleDataTest {
         assertTrue(data.molecules.all {
             it.nameZh.isNotBlank() && it.nameEn.isNotBlank() && it.formula.isNotBlank()
         })
+        assertTrue(
+            "nameEn fields must remain English labels",
+            data.molecules.none { CJK.containsMatchIn(it.nameEn) },
+        )
         assertTrue(data.molecules.all { it.dipoleDebye.isFinite() && it.dipoleDebye >= 0.0 })
     }
 
@@ -96,5 +100,9 @@ class MolecularDipoleDataTest {
         )
         return candidates.firstOrNull { it.isFile }
             ?: throw AssertionError("Cannot locate molecular_dipoles.json from ${File(".").absolutePath}")
+    }
+
+    private companion object {
+        val CJK = Regex("""[\u3400-\u9FFF]""")
     }
 }

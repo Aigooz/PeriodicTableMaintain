@@ -32,4 +32,29 @@ class UpdateDownloadPlanTest {
         assertEquals(false, shouldUseParallelRanges(8L * 1024L * 1024L, serverSupportsRanges = false))
         assertEquals(false, shouldUseParallelRanges(1024L, serverSupportsRanges = true))
     }
+
+    @Test
+    fun transientHttpStatusesAreRetriedButPermanentStatusesAreNot() {
+        assertTrue(isTransientHttpStatus(408))
+        assertTrue(isTransientHttpStatus(425))
+        assertTrue(isTransientHttpStatus(429))
+        assertTrue(isTransientHttpStatus(500))
+        assertTrue(isTransientHttpStatus(502))
+        assertTrue(isTransientHttpStatus(503))
+        assertTrue(isTransientHttpStatus(504))
+
+        assertEquals(false, isTransientHttpStatus(200))
+        assertEquals(false, isTransientHttpStatus(301))
+        assertEquals(false, isTransientHttpStatus(404))
+        assertEquals(false, isTransientHttpStatus(501))
+    }
+
+    @Test
+    fun retryDelayUsesBoundedExponentialBackoffAndServerHint() {
+        assertEquals(1_000L, retryDelayMillis(1))
+        assertEquals(2_000L, retryDelayMillis(2))
+        assertEquals(8_000L, retryDelayMillis(4))
+        assertEquals(30_000L, retryDelayMillis(20))
+        assertEquals(12_000L, retryDelayMillis(1, retryAfterSeconds = 12L))
+    }
 }

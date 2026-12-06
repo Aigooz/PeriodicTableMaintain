@@ -36,10 +36,11 @@ class ReferenceCatalogContractTest {
         assertTrue(qualitative.rows.all { it.cells.first() == it.header })
         assertTrue(qualitative.rows.all { it.copy(cells = it.cells.drop(1)).cells.size == 3 })
 
-        val reductionSeries = catalog.tables.first { it.id == "activity-series" }
-        assertEquals("标准还原半反应序", reductionSeries.title)
-        assertTrue(reductionSeries.description.contains("氧化还原电对"))
-        assertTrue(reductionSeries.description.contains("非金属"))
+        val activitySeries = catalog.tables.first { it.id == "activity-series" }
+        assertEquals("金属活动性顺序（水溶液，25 °C）", activitySeries.title)
+        assertTrue(activitySeries.description.contains("不等同"))
+        assertEquals("次序", activitySeries.columns.first().title)
+        assertEquals("元素", activitySeries.columns[1].title)
 
         val neutron = catalog.tables.first { it.id == "neutron-cross-section" }
         assertTrue(neutron.description.contains("条件"))

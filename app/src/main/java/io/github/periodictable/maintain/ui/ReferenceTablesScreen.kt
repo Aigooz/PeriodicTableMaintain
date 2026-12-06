@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -68,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -77,6 +79,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -85,7 +88,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.floor
 
 /**
  * A small, storage-neutral data model for injected reference tables.
@@ -95,7 +97,7 @@ import kotlin.math.floor
 data class ReferenceCatalog(
     val categories: List<ReferenceCategory>,
     val tables: List<ReferenceTable>,
-    val lastUpdatedLabel: String = "示例目录 · 数据可注入",
+    val lastUpdatedLabel: String = "示例参考目录",
     val solubilityMatrix: SolubilityUiMatrix? = null,
 )
 
@@ -115,12 +117,15 @@ data class ReferenceTable(
     val rows: List<ReferenceRow>,
     val tags: List<String> = emptyList(),
     val sourceLabel: String = "",
+    val displayMode: ReferenceDisplayMode = ReferenceDisplayMode.AUTO,
+    val potentialAxis: PotentialAxisSemantics = PotentialAxisSemantics.AUTO,
 ) {
     val searchableText: String
         get() = buildString {
             append(title)
             append(' ')
             append(description)
+            columns.forEach { append(' ').append(it.key).append(' ').append(it.title) }
             tags.forEach { append(' ').append(it) }
             rows.forEach { row ->
                 append(' ').append(row.header)
@@ -178,6 +183,92 @@ enum class ReferenceSort(
     ROWS_DESC("行数由多到少"),
 }
 
+enum class ReferenceDisplayMode {
+    AUTO,
+    TABLE,
+    SOLUBILITY_MATRIX,
+    ELECTRON_CONFIGURATION,
+    EMISSION_SPECTRUM,
+    INDICATOR_SERIES,
+    POTENTIAL_SERIES,
+    METAL_ACTIVITY_SERIES,
+    METRIC_RANKING,
+}
+
+enum class PotentialAxisSemantics {
+    AUTO,
+    STANDARD_REDUCTION_POTENTIAL,
+    REDUCTION_SEQUENCE,
+}
+
+internal fun ReferenceTable.resolvedDisplayMode(): ReferenceDisplayMode {
+    if (displayMode != ReferenceDisplayMode.AUTO) return displayMode
+    return when (id) {
+        "solubility-matrix" -> ReferenceDisplayMode.SOLUBILITY_MATRIX
+        "electron-configuration" -> ReferenceDisplayMode.ELECTRON_CONFIGURATION
+        "emission-spectrum" -> ReferenceDisplayMode.EMISSION_SPECTRUM
+        "indicators" -> ReferenceDisplayMode.INDICATOR_SERIES
+        "electrode-potential" -> ReferenceDisplayMode.POTENTIAL_SERIES
+        "activity-series" -> ReferenceDisplayMode.METAL_ACTIVITY_SERIES
+        "electronegativity",
+        "density-overview",
+        "ionization",
+        "neutron-cross-section",
+        -> ReferenceDisplayMode.METRIC_RANKING
+        else -> ReferenceDisplayMode.TABLE
+    }
+}
+
+internal fun ReferenceTable.resolvedPotentialAxis(): PotentialAxisSemantics {
+    if (potentialAxis != PotentialAxisSemantics.AUTO) return potentialAxis
+    return PotentialAxisSemantics.STANDARD_REDUCTION_POTENTIAL
+}
+
+internal fun filterReferenceTables(
+    catalog: ReferenceCatalog,
+    query: String,
+    categoryId: String?,
+    sort: ReferenceSort,
+): List<ReferenceTable> {
+    val normalizedQuery = query.trim().lowercase()
+    val categoriesById = catalog.categories.associateBy { it.id }
+    return catalog.tables
+        .asSequence()
+        .filter { table -> categoryId == null || table.categoryId == categoryId }
+        .filter { table ->
+            if (normalizedQuery.isEmpty()) {
+                true
+            } else {
+                val category = categoriesById[table.categoryId]
+                buildString {
+                    append(table.searchableText)
+                    if (category != null) {
+                        append(' ').append(category.title)
+                        append(' ').append(category.description)
+                    }
+                }.lowercase().contains(normalizedQuery)
+            }
+        }
+        .let { sequence ->
+            when (sort) {
+                ReferenceSort.DEFAULT -> sequence
+                ReferenceSort.TITLE -> sequence.sortedBy { it.title.lowercase() }
+                ReferenceSort.CATEGORY -> sequence.sortedWith(
+                    compareBy(
+                        { table ->
+                            catalog.categories.indexOfFirst {
+                                it.id == table.categoryId
+                            }.takeIf { it >= 0 } ?: Int.MAX_VALUE
+                        },
+                        { it.title.lowercase() },
+                    ),
+                )
+                ReferenceSort.ROWS_DESC -> sequence.sortedByDescending { it.rows.size }
+            }
+        }
+        .toList()
+}
+
 /**
  * Interactive browser for reference-table tools. This component only consumes
  * [catalog]; assets, databases, and refresh work belong to the host.
@@ -205,41 +296,19 @@ fun ReferenceTablesScreen(
     var showFilters by rememberSaveable { mutableStateOf(true) }
     var expandedTableId by rememberSaveable { mutableStateOf<String?>(null) }
     val focusManager = LocalFocusManager.current
-    val normalizedQuery = query.trim().lowercase()
 
     val filtered = remember(
-        catalog.tables,
+        catalog,
+        query,
         selectedCategoryId,
-        normalizedQuery,
         sort,
     ) {
-        catalog.tables
-            .asSequence()
-            .filter { table ->
-                selectedCategoryId == null || table.categoryId == selectedCategoryId
-            }
-            .filter { table ->
-                normalizedQuery.isEmpty() ||
-                    table.searchableText.lowercase().contains(normalizedQuery)
-            }
-            .let { sequence ->
-                when (sort) {
-                    ReferenceSort.DEFAULT -> sequence
-                    ReferenceSort.TITLE -> sequence.sortedBy { it.title.lowercase() }
-                    ReferenceSort.CATEGORY -> sequence.sortedWith(
-                        compareBy(
-                            { table ->
-                                catalog.categories.indexOfFirst {
-                                    it.id == table.categoryId
-                                }.takeIf { it >= 0 } ?: Int.MAX_VALUE
-                            },
-                            { it.title.lowercase() },
-                        ),
-                    )
-                    ReferenceSort.ROWS_DESC -> sequence.sortedByDescending { it.rows.size }
-                }
-            }
-            .toList()
+        filterReferenceTables(
+            catalog = catalog,
+            query = query,
+            categoryId = selectedCategoryId,
+            sort = sort,
+        )
     }
     val activeFilters = query.isNotBlank() || selectedCategoryId != null
     val categoryColors = remember(catalog.categories) {
@@ -337,81 +406,83 @@ fun ReferenceTablesScreen(
                         )
                     }
                 }
-                ReferenceSearchField(
-                    query = query,
-                    onQueryChange = { query = it },
-                    onSearch = { focusManager.clearFocus() },
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ReferenceActionButton(
-                        selected = showFilters,
-                        onClick = { showFilters = !showFilters },
-                        label = if (showFilters) "收起分类" else "分类筛选",
-                        icon = {
-                            Icon(
-                                if (activeFilters) {
-                                    Icons.Default.FilterAlt
-                                } else {
-                                    Icons.Default.FilterAltOff
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
+                if (catalog.tables.isNotEmpty()) {
+                    ReferenceSearchField(
+                        query = query,
+                        onQueryChange = { query = it },
+                        onSearch = { focusManager.clearFocus() },
                     )
-                    ReferenceSortMenu(
-                        sort = sort,
-                        onSortChange = { sort = it },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    ReferenceActionButton(
-                        selected = !tableLaunchMode,
-                        onClick = { tableLaunchMode = !tableLaunchMode },
-                        label = if (tableLaunchMode) "工具卡" else "横向表",
-                        icon = {
-                        Icon(
-                            Icons.Default.TableChart,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        },
-                    )
-                }
-                AnimatedVisibility(visible = showFilters) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        ReferenceCategoryChip(
-                            label = "全部",
-                            selected = selectedCategoryId == null,
-                            onClick = { selectedCategoryId = null },
-                        )
-                        catalog.categories.forEach { category ->
-                            ReferenceCategoryChip(
-                                label = category.title,
-                                selected = selectedCategoryId == category.id,
-                                accent = category.accent,
-                                onClick = {
-                                    selectedCategoryId = if (
-                                        selectedCategoryId == category.id
-                                    ) {
-                                        null
+                        ReferenceActionButton(
+                            selected = showFilters,
+                            onClick = { showFilters = !showFilters },
+                            label = if (showFilters) "收起分类" else "分类筛选",
+                            icon = {
+                                Icon(
+                                    if (activeFilters) {
+                                        Icons.Default.FilterAlt
                                     } else {
-                                        category.id
-                                    }
-                                },
+                                        Icons.Default.FilterAltOff
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                        ReferenceSortMenu(
+                            sort = sort,
+                            onSortChange = { sort = it },
+                        )
+                        ReferenceActionButton(
+                            selected = !tableLaunchMode,
+                            onClick = { tableLaunchMode = !tableLaunchMode },
+                            label = if (tableLaunchMode) "工具卡" else "横向表",
+                            icon = {
+                                Icon(
+                                    Icons.Default.TableChart,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
+                    AnimatedVisibility(visible = showFilters) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ReferenceCategoryChip(
+                                label = "全部",
+                                selected = selectedCategoryId == null,
+                                onClick = { selectedCategoryId = null },
                             )
-                        }
-                        if (activeFilters) {
-                            ReferenceClearAction(onClick = ::clearFilters)
+                            catalog.categories.forEach { category ->
+                                ReferenceCategoryChip(
+                                    label = category.title,
+                                    selected = selectedCategoryId == category.id,
+                                    accent = category.accent,
+                                    onClick = {
+                                        selectedCategoryId = if (
+                                            selectedCategoryId == category.id
+                                        ) {
+                                            null
+                                        } else {
+                                            category.id
+                                        }
+                                    },
+                                )
+                            }
+                            if (activeFilters) {
+                                ReferenceClearAction(onClick = ::clearFilters)
+                            }
                         }
                     }
                 }
@@ -426,6 +497,7 @@ fun ReferenceTablesScreen(
                 hasCatalog = catalog.tables.isNotEmpty(),
                 hasFilters = activeFilters,
                 onClearFilters = ::clearFilters,
+                onBack = onBack,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -439,6 +511,7 @@ fun ReferenceTablesScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "catalog-summary") {
+                    val selectedCategory = selectedCategoryId?.let(categoriesById::get)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -446,16 +519,32 @@ fun ReferenceTablesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            if (activeFilters) "筛选结果" else "全部工具",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "${filtered.sumOf { it.rows.size }} 行参考数据",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Column {
+                            Text(
+                                when {
+                                    selectedCategory != null -> selectedCategory.title
+                                    query.isNotBlank() -> "搜索结果"
+                                    else -> "全部参考工具"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                buildString {
+                                    if (selectedCategory != null) {
+                                        append(selectedCategory.description)
+                                        append(" · ")
+                                    }
+                                    append("${filtered.size} 个工具")
+                                    append(" · ")
+                                    append("${filtered.sumOf { it.rows.size }} 行参考数据")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 items(
@@ -902,31 +991,21 @@ private fun ReferenceToolCard(
                     }
                 }
             }
-            ReferenceSpecializedView(
-                table = table,
-                accent = accent,
-                previewRows = previewRows,
-                compact = true,
-                compactColoredRows = true,
-            )
             if (expanded) {
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.82f),
                 )
                 Text(
-                    if (referenceHasSpecialView(table.id)) "交互视图" else "完整数据表",
+                    if (referenceHasSpecialView(table)) "完整交互视图" else "完整数据表",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (table.id == "solubility-matrix" && solubilityMatrix != null) {
-                    SolubilityMatrixView(solubilityMatrix)
-                } else {
-                    ReferenceSpecializedView(
-                        table = table,
-                        accent = accent,
-                        compactColoredRows = true,
-                    )
-                }
+                ReferenceSpecializedView(
+                    table = table,
+                    accent = accent,
+                    compactColoredRows = true,
+                    solubilityMatrix = solubilityMatrix,
+                )
                 if (table.sourceLabel.isNotBlank()) {
                     Text(
                         "来源：${table.sourceLabel}",
@@ -934,6 +1013,14 @@ private fun ReferenceToolCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            } else {
+                ReferenceSpecializedView(
+                    table = table,
+                    accent = accent,
+                    previewRows = previewRows,
+                    compact = true,
+                    compactColoredRows = true,
+                )
             }
             Row(
                 modifier = Modifier
@@ -983,18 +1070,31 @@ internal data class SpectrumRowData(
 
 internal data class IndicatorRowData(
     val name: String,
-    val phMin: Double,
-    val phMax: Double,
+    val phMin: Double?,
+    val phMax: Double?,
     val acidColor: String,
     val baseColor: String,
     val note: String,
 )
 
+internal data class MetalActivityRowData(
+    val rank: String,
+    val symbol: String,
+    val nameZh: String,
+)
+
 internal data class PotentialRowData(
+    val id: String,
     val rank: String,
     val halfReaction: String,
     val potentialV: Double,
     val note: String,
+)
+
+internal data class ReferenceRowDetailField(
+    val title: String,
+    val value: String,
+    val numeric: Boolean,
 )
 
 private val referenceNumberPattern = Regex(
@@ -1053,11 +1153,23 @@ internal fun parseIndicatorReferenceRow(
         .toList()
     return IndicatorRowData(
         name = cells.getOrNull(0).orEmpty().ifBlank { row.header },
-        phMin = rangeNumbers.getOrNull(0) ?: 0.0,
-        phMax = rangeNumbers.getOrNull(1) ?: 14.0,
+        phMin = rangeNumbers.getOrNull(0),
+        phMax = rangeNumbers.getOrNull(1),
         acidColor = cells.getOrNull(2).orEmpty(),
         baseColor = cells.getOrNull(3).orEmpty(),
         note = row.detail,
+    )
+}
+
+internal fun parseMetalActivityRow(
+    columns: List<ReferenceColumn>,
+    row: ReferenceRow,
+): MetalActivityRowData {
+    val cells = referenceDisplayCells(columns, row)
+    return MetalActivityRowData(
+        rank = cells.getOrNull(0).orEmpty(),
+        symbol = cells.getOrNull(1).orEmpty().ifBlank { row.header },
+        nameZh = cells.getOrNull(2).orEmpty(),
     )
 }
 
@@ -1078,6 +1190,7 @@ internal fun parsePotentialReferenceRow(
         ?: (potentialIndex - 1).coerceAtLeast(0)
     val rankIndex = columns.indexOfFirst { it.key == "rank" }
     return PotentialRowData(
+        id = row.id,
         rank = rankIndex.takeIf { it >= 0 }
             ?.let(cells::getOrNull)
             .orEmpty(),
@@ -1087,17 +1200,58 @@ internal fun parsePotentialReferenceRow(
     )
 }
 
-private fun referenceHasSpecialView(tableId: String): Boolean = tableId in setOf(
-    "electron-configuration",
-    "emission-spectrum",
-    "indicators",
-    "electrode-potential",
-    "activity-series",
-    "electronegativity",
-    "density-overview",
-    "ionization",
-    "neutron-cross-section",
-)
+internal fun validIndicatorPhBounds(phMin: Double?, phMax: Double?): Pair<Double, Double>? {
+    if (phMin == null || phMax == null) return null
+    if (phMin < 0.0 || phMax > 14.0 || phMin >= phMax) return null
+    return phMin to phMax
+}
+
+internal fun referenceRowDetailFields(
+    columns: List<ReferenceColumn>,
+    row: ReferenceRow,
+): List<ReferenceRowDetailField> {
+    val cells = referenceDisplayCells(columns, row)
+    return columns.mapIndexed { index, column ->
+        ReferenceRowDetailField(
+            title = column.title,
+            value = cells.getOrNull(index).orEmpty(),
+            numeric = column.numeric,
+        )
+    }
+}
+
+internal const val VISIBLE_SPECTRUM_MIN_NM = 380.0
+internal const val VISIBLE_SPECTRUM_MAX_NM = 780.0
+
+internal fun spectrumAxisFraction(wavelengthNm: Double): Float? {
+    if (wavelengthNm < VISIBLE_SPECTRUM_MIN_NM || wavelengthNm > VISIBLE_SPECTRUM_MAX_NM) {
+        return null
+    }
+    return (
+        (wavelengthNm - VISIBLE_SPECTRUM_MIN_NM) /
+            (VISIBLE_SPECTRUM_MAX_NM - VISIBLE_SPECTRUM_MIN_NM)
+        ).toFloat()
+}
+
+internal fun potentialAxisExtent(valuesV: List<Double>): Double =
+    ceil(valuesV.maxOfOrNull(::abs)?.coerceAtLeast(1.0) ?: 1.0)
+
+internal fun potentialAxisFraction(valueV: Double, extentV: Double): Float {
+    if (extentV <= 0.0) return 0.5f
+    return ((valueV + extentV) / (extentV * 2.0)).coerceIn(0.0, 1.0).toFloat()
+}
+
+internal fun sortPotentialRowsByDescending(
+    rows: List<PotentialRowData>,
+): List<PotentialRowData> = rows.sortedByDescending { it.potentialV }
+
+private fun potentialExtentLabel(extentV: Double): String {
+    val sign = if (extentV < 0.0) "−" else "+"
+    return "$sign%.0f V".format(java.util.Locale.ROOT, abs(extentV))
+}
+
+private fun referenceHasSpecialView(table: ReferenceTable): Boolean =
+    table.resolvedDisplayMode() != ReferenceDisplayMode.TABLE
 
 @Composable
 private fun ReferenceRowSelector(
@@ -1143,6 +1297,112 @@ private fun ReferenceRowSelector(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MetalActivitySeriesView(
+    table: ReferenceTable,
+    accent: Color,
+    compact: Boolean,
+) {
+    val rows = remember(table.rows, table.columns) {
+        table.rows.map { row -> parseMetalActivityRow(table.columns, row) }
+            .filter { it.symbol.isNotBlank() }
+    }
+    if (rows.isEmpty()) {
+        ReferenceVisualEmptyState(
+            title = "暂无金属活动性顺序",
+            description = "当前没有可显示的金属活动性条目。",
+        )
+        return
+    }
+    val displayedRows = if (compact) rows.take(8) else rows
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.34f))
+            .padding(vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                "金属活动性顺序 · 还原能力由强到弱",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "排序依据：水溶液中的失电子倾向；不是标准电极电位 E°。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            displayedRows.forEachIndexed { index, row ->
+                if (index > 0) {
+                    Text(
+                        "›",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = accent.copy(alpha = if (index < 3) 0.16f else 0.07f),
+                    border = BorderStroke(
+                        0.6.dp,
+                        accent.copy(alpha = if (index < 3) 0.48f else 0.24f),
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            row.rank.ifBlank { (index + 1).toString() },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            row.symbol,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                        )
+                        if (row.nameZh.isNotBlank()) {
+                            Text(
+                                row.nameZh,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (!compact) {
+            Text(
+                "活动性顺序与标准电极电位表回答的问题不同：前者比较置换反应倾向，" +
+                    "后者给出相对标准氢电极的标准还原电位。",
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ReferenceSpecializedView(
     table: ReferenceTable,
@@ -1150,49 +1410,76 @@ private fun ReferenceSpecializedView(
     previewRows: List<ReferenceRow>? = null,
     compact: Boolean = false,
     compactColoredRows: Boolean = false,
+    solubilityMatrix: SolubilityUiMatrix? = null,
 ) {
     val rows = previewRows ?: table.rows
-    when (table.id) {
-        "electron-configuration" -> ElectronConfigurationView(
+    when (table.resolvedDisplayMode()) {
+        ReferenceDisplayMode.ELECTRON_CONFIGURATION -> ElectronConfigurationView(
             table = table,
             accent = accent,
             compact = compact,
         )
-        "emission-spectrum" -> EmissionSpectrumView(
+        ReferenceDisplayMode.EMISSION_SPECTRUM -> EmissionSpectrumView(
             table = table,
             accent = accent,
             compact = compact,
         )
-        "indicators" -> IndicatorSeriesView(
+        ReferenceDisplayMode.INDICATOR_SERIES -> IndicatorSeriesView(
             table = table,
             accent = accent,
             compact = compact,
         )
-        "electrode-potential",
-        "activity-series",
-        -> PotentialSeriesView(
+        ReferenceDisplayMode.POTENTIAL_SERIES -> PotentialSeriesView(
             table = table,
             accent = accent,
             compact = compact,
         )
-        "electronegativity",
-        "density-overview",
-        "ionization",
-        "neutron-cross-section",
-        -> MetricRankingView(
+        ReferenceDisplayMode.METAL_ACTIVITY_SERIES -> MetalActivitySeriesView(
             table = table,
             accent = accent,
             compact = compact,
         )
-        else -> if (compact) {
-            ReferencePreviewTable(
-                table = table,
-                accent = accent,
-                rows = rows,
-                compactColoredRows = compactColoredRows,
-            )
-        } else {
-            ReferenceFullTable(table = table, accent = accent)
+        ReferenceDisplayMode.METRIC_RANKING -> MetricRankingView(
+            table = table,
+            accent = accent,
+            compact = compact,
+        )
+        ReferenceDisplayMode.SOLUBILITY_MATRIX -> {
+            if (compact) {
+                ReferencePreviewTable(
+                    table = table,
+                    accent = accent,
+                    rows = rows,
+                    compactColoredRows = compactColoredRows,
+                )
+            } else if (solubilityMatrix != null) {
+                SolubilityMatrixView(solubilityMatrix)
+            } else {
+                ReferenceVisualEmptyState(
+                    title = "矩阵视图暂不可用",
+                    description = "下方保留逐项溶解性规则，便于继续核对。",
+                )
+                ReferencePreviewTable(
+                    table = table,
+                    accent = accent,
+                    rows = rows,
+                    compactColoredRows = compactColoredRows,
+                )
+            }
+        }
+        ReferenceDisplayMode.AUTO,
+        ReferenceDisplayMode.TABLE,
+        -> {
+            if (compact) {
+                ReferencePreviewTable(
+                    table = table,
+                    accent = accent,
+                    rows = rows,
+                    compactColoredRows = compactColoredRows,
+                )
+            } else {
+                ReferenceFullTable(table = table, accent = accent)
+            }
         }
     }
 }
@@ -1232,11 +1519,9 @@ private fun ReferencePreviewTable(
             )
         }
         if (rows.isEmpty()) {
-            Text(
-                "此工具表暂无示例行",
-                modifier = Modifier.padding(9.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            ReferenceVisualEmptyState(
+                title = "暂无可用数据",
+                description = "当前表没有可显示的数据行。",
             )
         }
     }
@@ -1267,7 +1552,10 @@ private fun ElectronConfigurationView(
             .filter { it.shells.isNotEmpty() }
     }
     if (rows.isEmpty()) {
-        ReferencePreviewTable(table, accent, table.rows.take(3))
+        ReferenceVisualEmptyState(
+            title = "暂无可解析的电子排布",
+            description = "当前数据缺少电子层计数；不绘制推测壳层。",
+        )
         return
     }
     val selectableRows = if (compact) rows.take(10) else rows
@@ -1277,12 +1565,9 @@ private fun ElectronConfigurationView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.50f),
-                RoundedCornerShape(7.dp),
-            )
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.46f))
             .padding(9.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1330,6 +1615,16 @@ private fun ElectronConfigurationView(
                 }
             }
         }
+        if (
+            selected.atomicNumber != null &&
+            selected.atomicNumber != selected.shells.sum()
+        ) {
+            Text(
+                "电子层合计与原子序数不一致，请以轨道组态和原始数据说明为准。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         ElectronShellBars(
             shells = selected.shells,
             accent = accent,
@@ -1359,10 +1654,18 @@ private fun ElectronConfigurationView(
         }
         if (!compact) {
             Text(
-                "已收录 ${rows.size} 种元素；K–Q 柱状图仅展示壳层计数，轨道组态按能级顺序列出。",
+                "已收录 ${rows.size} 种元素；K–Q 柱状图仅比较各壳层电子数，" +
+                    "轨道组态按能级顺序列出。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (rows.size < table.rows.size) {
+                Text(
+                    "另有 ${table.rows.size - rows.size} 行缺少电子层数据，未绘制。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -1382,10 +1685,10 @@ private fun ElectronShellBars(
         shellLayerLabels.forEachIndexed { index, layer ->
             val count = shells.getOrNull(index)
             val capacity = shellLayerCapacities[index]
-            val fraction = if (count == null) {
+            val fraction = if (count == null || count <= 0) {
                 0f
             } else {
-                (count.toFloat() / capacity).coerceIn(0.08f, 1f)
+                (count.toFloat() / capacity).coerceIn(0f, 1f)
             }
             val tint = shellLayerColors[index]
             Column(
@@ -1461,13 +1764,19 @@ private fun EmissionSpectrumView(
             .filter { it.wavelengthsNm.isNotEmpty() }
     }
     if (rows.isEmpty()) {
-        ReferencePreviewTable(table, accent, table.rows.take(3))
+        ReferenceVisualEmptyState(
+            title = "暂无可解析的谱线",
+            description = "当前数据没有有效波长；不绘制可见区光带。",
+        )
         return
     }
     val selectableRows = if (compact) rows.take(10) else rows
     var selectedIndex by rememberSaveable(table.id, compact) { mutableIntStateOf(0) }
     val safeIndex = selectedIndex.coerceIn(0, selectableRows.lastIndex)
     val selected = selectableRows[safeIndex]
+    val visibleWavelengths = selected.wavelengthsNm.filter {
+        spectrumAxisFraction(it) != null
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1510,27 +1819,49 @@ private fun EmissionSpectrumView(
                 color = Color.White.copy(alpha = 0.58f),
             )
         }
-        EmissionSpectrum(linesNm = selected.wavelengthsNm)
+        ReferenceEmissionSpectrum(linesNm = visibleWavelengths)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            selected.wavelengthsNm.forEach { wavelength ->
+            val labelWavelengths = if (compact) {
+                selected.wavelengthsNm.take(8)
+            } else {
+                selected.wavelengthsNm
+            }
+            labelWavelengths.forEach { wavelength ->
+                val isVisible = spectrumAxisFraction(wavelength) != null
+                val tint = if (isVisible) {
+                    spectrumColorForReference(wavelength)
+                } else {
+                    Color(0xFF9AA4B2)
+                }
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = spectrumColorForReference(wavelength).copy(alpha = 0.18f),
+                    color = tint.copy(alpha = 0.18f),
                     border = androidx.compose.foundation.BorderStroke(
                         0.7.dp,
-                        spectrumColorForReference(wavelength).copy(alpha = 0.52f),
+                        tint.copy(alpha = 0.52f),
                     ),
                 ) {
                     Text(
-                        "%.1f nm".format(java.util.Locale.ROOT, wavelength),
+                        if (isVisible) {
+                            "%.1f nm".format(java.util.Locale.ROOT, wavelength)
+                        } else {
+                            "%.1f nm · 区间外".format(java.util.Locale.ROOT, wavelength)
+                        },
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.86f),
                     )
                 }
+            }
+            if (labelWavelengths.size < selected.wavelengthsNm.size) {
+                Text(
+                    "另有 ${selected.wavelengthsNm.size - labelWavelengths.size} 条谱线，展开查看",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.58f),
+                )
             }
         }
         if (selected.source.isNotBlank()) {
@@ -1540,6 +1871,20 @@ private fun EmissionSpectrumView(
                 color = Color.White.copy(alpha = 0.56f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (visibleWavelengths.size != selected.wavelengthsNm.size) {
+            Text(
+                "光谱图仅投影 380–780 nm 可见区；区间外原始谱线保留在列表中。",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.62f),
+            )
+        }
+        if (!compact && rows.size < table.rows.size) {
+            Text(
+                "另有 ${table.rows.size - rows.size} 行没有可解析谱线，未绘制。",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.62f),
             )
         }
         LazyRow(
@@ -1559,6 +1904,106 @@ private fun EmissionSpectrumView(
     }
 }
 
+@Composable
+private fun ReferenceEmissionSpectrum(linesNm: List<Double>) {
+    val plotted = linesNm.mapNotNull { wavelength ->
+        spectrumAxisFraction(wavelength)?.let { fraction -> wavelength to fraction }
+    }
+    val description = buildString {
+        append("可见发射光谱，380 至 780 纳米")
+        if (plotted.isEmpty()) {
+            append("，暂无可绘制谱线")
+        } else {
+            append("，共 ${plotted.size} 条：")
+            append(
+                plotted
+                    .take(10)
+                    .joinToString("、") { (wavelength, _) ->
+                        "%.1f 纳米".format(java.util.Locale.ROOT, wavelength)
+                    },
+            )
+            if (plotted.size > 10) append("等")
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF07090D))
+                .semantics { contentDescription = description },
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 15.dp),
+            ) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color(0xFF6A1B9A),
+                            Color(0xFF283593),
+                            Color(0xFF00ACC1),
+                            Color(0xFF43A047),
+                            Color(0xFFFDD835),
+                            Color(0xFFFB8C00),
+                            Color(0xFFE53935),
+                        ),
+                    ),
+                )
+                drawRect(color = Color.Black.copy(alpha = 0.74f))
+                plotted.forEach { (wavelength, fraction) ->
+                    val x = size.width * fraction
+                    drawLine(
+                        color = spectrumColorForReference(wavelength),
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = 1.8.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = spectrumColorForReference(wavelength).copy(alpha = 0.18f),
+                        start = Offset(x - 2.dp.toPx(), 0f),
+                        end = Offset(x + 2.dp.toPx(), size.height),
+                        strokeWidth = 4.dp.toPx(),
+                    )
+                }
+            }
+            if (plotted.isEmpty()) {
+                Text(
+                    "380–780 nm 内暂无可绘制谱线",
+                    modifier = Modifier.align(Alignment.Center),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                )
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "380 nm",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.58f),
+            )
+            Text(
+                "可见光谱",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.58f),
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "780 nm",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.58f),
+                textAlign = TextAlign.End,
+            )
+        }
+    }
+}
+
 private fun spectrumColorForReference(wavelength: Double): Color = when {
     wavelength < 430.0 -> Color(0xFF9B7BFF)
     wavelength < 485.0 -> Color(0xFF5E8DFF)
@@ -1570,31 +2015,68 @@ private fun spectrumColorForReference(wavelength: Double): Color = when {
 }
 
 @Composable
+private fun ReferenceVisualEmptyState(
+    title: String,
+    description: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
+                RoundedCornerShape(5.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            description,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun IndicatorSeriesView(
     table: ReferenceTable,
     accent: Color,
     compact: Boolean,
 ) {
+    if (table.rows.isEmpty()) {
+        ReferenceVisualEmptyState(
+            title = "暂无可显示的指示剂",
+            description = "当前没有可显示的指示剂；色带不会使用默认区间补齐。",
+        )
+        return
+    }
     val rows = remember(table.rows, table.columns) {
         table.rows.map { row -> parseIndicatorReferenceRow(table.columns, row) }
     }
-    val visibleRows = if (compact) rows.take(4) else rows
+    val visibleRows = if (compact) rows.take(3) else rows
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
-                RoundedCornerShape(4.dp),
-            )
-            .padding(7.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.34f))
+            .padding(horizontal = 7.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         visibleRows.forEach { indicator ->
-            IndicatorCard(indicator = indicator, accent = accent)
+            IndicatorCard(
+                indicator = indicator,
+                accent = accent,
+                compact = compact,
+            )
         }
         if (!compact) {
             Text(
-                "pH 色带用于定位变色区间；颜色块是名称示意，精确色度受浓度与观察条件影响。",
+                "pH 色带用于定位变色区间；酸式、碱式颜色是近似示意，" +
+                    "实际颜色会受浓度、溶剂与观察条件影响。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1606,7 +2088,9 @@ private fun IndicatorSeriesView(
 private fun IndicatorCard(
     indicator: IndicatorRowData,
     accent: Color,
+    compact: Boolean,
 ) {
+    val phRange = validIndicatorPhBounds(indicator.phMin, indicator.phMax)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1614,8 +2098,8 @@ private fun IndicatorCard(
                 MaterialTheme.colorScheme.surface.copy(alpha = 0.34f),
                 RoundedCornerShape(3.dp),
             )
-            .padding(horizontal = 9.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 8.dp, vertical = if (compact) 5.dp else 7.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1627,7 +2111,7 @@ private fun IndicatorCard(
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Surface(
@@ -1635,11 +2119,15 @@ private fun IndicatorCard(
                 color = accent.copy(alpha = 0.15f),
             ) {
                 Text(
-                    "pH %.1f–%.1f".format(
-                        java.util.Locale.ROOT,
-                        indicator.phMin,
-                        indicator.phMax,
-                    ),
+                    if (phRange == null) {
+                        "pH 区间未提供"
+                    } else {
+                        "pH %.1f–%.1f".format(
+                            java.util.Locale.ROOT,
+                            phRange.first,
+                            phRange.second,
+                        )
+                    },
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
@@ -1647,10 +2135,18 @@ private fun IndicatorCard(
                 )
             }
         }
-        IndicatorPhScale(
-            phMin = indicator.phMin,
-            phMax = indicator.phMax,
-        )
+        if (phRange == null) {
+            Text(
+                "pH 区间数据不完整；不绘制推测色带。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            IndicatorPhScale(
+                phMin = phRange.first,
+                phMax = phRange.second,
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1666,7 +2162,7 @@ private fun IndicatorCard(
                 modifier = Modifier.weight(1f),
             )
         }
-        if (indicator.note.isNotBlank()) {
+        if (!compact && indicator.note.isNotBlank()) {
             Text(
                 translateChemistryNote(indicator.note),
                 style = MaterialTheme.typography.labelSmall,
@@ -1680,10 +2176,10 @@ private fun IndicatorCard(
 
 @Composable
 private fun IndicatorPhScale(phMin: Double, phMax: Double) {
-    val start = floor(phMin).toInt().coerceIn(0, 14)
-    val end = ceil(phMax).toInt().coerceIn(start, 14)
+    val start = phMin.coerceIn(0.0, 14.0).toFloat()
+    val end = phMax.coerceIn(start.toDouble(), 14.0).toFloat()
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(13.dp)
@@ -1694,19 +2190,46 @@ private fun IndicatorPhScale(phMin: Double, phMax: Double) {
                         phMax,
                     )
                 },
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            repeat(15) { index ->
-                val selected = index in start..end
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(if (selected) 13.dp else 7.dp)
-                        .background(
-                            phBandColor(index).copy(alpha = if (selected) 0.95f else 0.24f),
-                            RoundedCornerShape(2.dp),
-                        )
-                        .align(Alignment.CenterVertically),
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                repeat(15) { index ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .background(
+                                phBandColor(index).copy(alpha = 0.88f),
+                                RoundedCornerShape(2.dp),
+                            ),
+                    )
+                }
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val startX = size.width * (start / 14f)
+                val endX = size.width * (end / 14f)
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.58f),
+                    size = size.copy(width = startX),
+                )
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.58f),
+                    topLeft = Offset(endX, 0f),
+                    size = size.copy(width = (size.width - endX).coerceAtLeast(0f)),
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.92f),
+                    start = Offset(startX, 0f),
+                    end = Offset(startX, size.height),
+                    strokeWidth = 1.4.dp.toPx(),
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.92f),
+                    start = Offset(endX, 0f),
+                    end = Offset(endX, size.height),
+                    strokeWidth = 1.4.dp.toPx(),
                 )
             }
         }
@@ -1751,13 +2274,14 @@ private fun IndicatorColorSample(
     colorText: String,
     modifier: Modifier = Modifier,
 ) {
+    val displayText = colorText.ifBlank { "—" }
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            indicatorColors(colorText).take(2).forEach { color ->
+            indicatorColors(displayText).take(2).forEach { color ->
                 Box(
                     modifier = Modifier
                         .size(13.dp)
@@ -1773,7 +2297,7 @@ private fun IndicatorColorSample(
                 maxLines = 1,
             )
             Text(
-                colorText,
+                displayText,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1803,11 +2327,41 @@ private fun PotentialSeriesView(
     accent: Color,
     compact: Boolean,
 ) {
+    if (table.rows.isEmpty()) {
+        ReferenceVisualEmptyState(
+            title = "暂无可显示的电位数据",
+            description = "当前没有可显示的标准还原半反应；不会绘制空轴或推测电位。",
+        )
+        return
+    }
     val rows = remember(table.rows, table.columns) {
-        table.rows.mapNotNull { row -> parsePotentialReferenceRow(table.columns, row) }
+        sortPotentialRowsByDescending(
+            table.rows.mapNotNull { row -> parsePotentialReferenceRow(table.columns, row) },
+        )
+    }
+    if (rows.isEmpty()) {
+        ReferenceVisualEmptyState(
+            title = "电位数值暂无法读取",
+            description = "当前未识别到可用的 E° 数值；不会把缺失值当作 0 V。",
+        )
+        if (table.rows.isNotEmpty()) {
+            ReferencePreviewTable(
+                table = table,
+                accent = accent,
+                rows = table.rows.take(if (compact) 4 else 8),
+            )
+        }
+        return
+    }
+    val axisSemantics = table.resolvedPotentialAxis()
+    val axisExtent = remember(rows) {
+        potentialAxisExtent(rows.map { it.potentialV })
     }
     var visibleCount by rememberSaveable(table.id, compact) {
         mutableIntStateOf(if (compact) 5 else 16)
+    }
+    var expandedRowId by rememberSaveable(table.id, compact) {
+        mutableStateOf<String?>(null)
     }
     val visibleRows = if (compact) rows.take(5) else rows.take(visibleCount)
     Column(
@@ -1824,14 +2378,29 @@ private fun PotentialSeriesView(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    when (axisSemantics) {
+                        PotentialAxisSemantics.REDUCTION_SEQUENCE -> "标准还原半反应序"
+                        PotentialAxisSemantics.STANDARD_REDUCTION_POTENTIAL,
+                        PotentialAxisSemantics.AUTO,
+                        -> "标准还原电位 E°"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (axisSemantics == PotentialAxisSemantics.REDUCTION_SEQUENCE) {
+                        "按标准还原电位排序"
+                    } else {
+                        "相对标准氢电极；不是金属活动性顺序"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
-                "还原电位标尺",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "−3 V",
+                potentialExtentLabel(-axisExtent),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1846,13 +2415,22 @@ private fun PotentialSeriesView(
                     ),
             )
             Text(
-                "+3 V",
+                potentialExtentLabel(axisExtent),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         visibleRows.forEach { row ->
-            PotentialRow(row = row, accent = accent)
+            PotentialRow(
+                row = row,
+                accent = accent,
+                axisExtentV = axisExtent,
+                axisSemantics = axisSemantics,
+                expanded = expandedRowId == row.id,
+                onToggleExpanded = {
+                    expandedRowId = if (expandedRowId == row.id) null else row.id
+                },
+            )
         }
         if (!compact && visibleRows.size < rows.size) {
             Row(
@@ -1870,6 +2448,20 @@ private fun PotentialSeriesView(
                 }
             }
         }
+        if (!compact) {
+            Text(
+                "每一行对应一个标准还原半反应；E° 是定量电位，不能与活动性顺序等同使用。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (rows.size < table.rows.size) {
+                Text(
+                    "另有 ${table.rows.size - rows.size} 行缺少可解析 E° 数值，未绘制。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -1877,15 +2469,28 @@ private fun PotentialSeriesView(
 private fun PotentialRow(
     row: PotentialRowData,
     accent: Color,
+    axisExtentV: Double,
+    axisSemantics: PotentialAxisSemantics,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
     val tint = if (row.potentialV >= 0.0) accent else Color(0xFFCC5C58)
+    val rowShape = RoundedCornerShape(5.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(rowShape)
             .background(
                 MaterialTheme.colorScheme.surface.copy(alpha = 0.44f),
-                RoundedCornerShape(5.dp),
+                rowShape,
             )
+            .clickable(
+                role = Role.Button,
+                onClick = onToggleExpanded,
+            )
+            .semantics {
+                stateDescription = if (expanded) "已展开" else "未展开"
+            }
             .padding(horizontal = 7.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1912,7 +2517,7 @@ private fun PotentialRow(
                 translateChemistryText(row.halfReaction),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Surface(
@@ -1927,14 +2532,29 @@ private fun PotentialRow(
                     color = tint,
                 )
             }
+            Icon(
+                imageVector = if (expanded) {
+                    Icons.Default.ExpandLess
+                } else {
+                    Icons.Default.ExpandMore
+                },
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        PotentialAxis(valueV = row.potentialV, tint = tint)
+        PotentialAxis(
+            valueV = row.potentialV,
+            tint = tint,
+            extentV = axisExtentV,
+            axisSemantics = axisSemantics,
+        )
         if (row.note.isNotBlank()) {
             Text(
                 translateChemistryNote(row.note),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1942,15 +2562,25 @@ private fun PotentialRow(
 }
 
 @Composable
-private fun PotentialAxis(valueV: Double, tint: Color) {
-    val normalized = ((valueV + 3.0) / 6.0).coerceIn(0.0, 1.0).toFloat()
+private fun PotentialAxis(
+    valueV: Double,
+    tint: Color,
+    extentV: Double,
+    axisSemantics: PotentialAxisSemantics,
+) {
+    val normalized = potentialAxisFraction(valueV, extentV)
     val zeroLineColor = MaterialTheme.colorScheme.outline
+    val axisDescription = if (axisSemantics == PotentialAxisSemantics.REDUCTION_SEQUENCE) {
+        "排序用标准还原电位 %.4f 伏"
+    } else {
+        "标准还原电位 %.4f 伏，相对标准氢电极"
+    }
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(14.dp)
             .semantics {
-                contentDescription = "标准还原电位 %.4f 伏".format(
+                contentDescription = axisDescription.format(
                     java.util.Locale.ROOT,
                     valueV,
                 )
@@ -2006,28 +2636,54 @@ private fun MetricRankingView(
     accent: Color,
     compact: Boolean,
 ) {
-    val metricColumnIndex = table.columns.indexOfFirst { it.numeric }.takeIf { it >= 0 }
-        ?: return
+    val metricColumnIndex = referenceMetricColumnIndex(table.columns)
+    if (metricColumnIndex == null) {
+        ReferenceVisualEmptyState(
+            title = "指标列未定义",
+            description = "当前表没有明确的数值列，因此不绘制相对指标条。",
+        )
+        return
+    }
+    val metricColumn = table.columns[metricColumnIndex]
     val parsed = remember(table.rows, table.columns, metricColumnIndex) {
         table.rows.mapNotNull { row ->
             val cells = referenceDisplayCells(table.columns, row)
             val value = cells.getOrNull(metricColumnIndex)?.let(::parseReferenceNumber)
                 ?: return@mapNotNull null
             MetricRankRow(
-                label = cells.getOrNull(0).orEmpty().ifBlank { row.header },
+                label = translateChemistryText(
+                    cells.getOrNull(0).orEmpty().ifBlank { row.header },
+                ),
                 value = value,
                 valueText = cells.getOrNull(metricColumnIndex).orEmpty(),
-                secondary = cells.filterIndexed { index, _ ->
-                    index != 0 && index != metricColumnIndex
-                }.joinToString(" · "),
+                secondary = translateChemistryText(
+                    cells.filterIndexed { index, _ ->
+                        index != 0 && index != metricColumnIndex
+                    }.joinToString(" · "),
+                ),
             )
         }
+    }
+    if (parsed.isEmpty()) {
+        ReferenceVisualEmptyState(
+            title = "暂无可比较的指标",
+            description = "当前数据行没有可解析数值；视图不会把缺失值显示为 0。",
+        )
+        if (table.rows.isNotEmpty()) {
+            ReferencePreviewTable(
+                table = table,
+                accent = accent,
+                rows = table.rows.take(if (compact) 4 else 8),
+            )
+        }
+        return
     }
     var visibleCount by rememberSaveable(table.id, compact) {
         mutableIntStateOf(if (compact) 5 else 16)
     }
     val visibleRows = if (compact) parsed.take(5) else parsed.take(visibleCount)
     val maxValue = parsed.maxOfOrNull { abs(it.value) }?.takeIf { it > 0.0 } ?: 1.0
+    val omittedRows = (table.rows.size - parsed.size).coerceAtLeast(0)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2038,41 +2694,64 @@ private fun MetricRankingView(
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        visibleRows.forEachIndexed { index, row ->
-            val fraction = (abs(row.value) / maxValue)
-                .toFloat()
-                .coerceIn(0.025f, 1f)
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                "按 ${metricColumn.title} 比较",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                buildString {
+                    if (compact) {
+                        append("柱长按绝对值归一化")
+                    } else {
+                        append("柱长按 ${parsed.size} 个条目的绝对值归一化，仅用于相对比较")
+                    }
+                    if (omittedRows > 0) {
+                        append("；另有 $omittedRows 行缺少可解析数值")
+                    }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        visibleRows.forEach { row ->
+            val fraction = referenceMetricBarFraction(row.value, maxValue)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Text(
-                        row.label,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = if (index == 0) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (row.secondary.isNotBlank()) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            row.secondary,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            row.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (row.secondary.isNotBlank()) {
+                            Text(
+                                row.secondary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     Text(
                         row.valueText,
+                        modifier = Modifier.widthIn(max = 132.dp),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFeatureSettings = "tnum",
                         ),
                         fontWeight = FontWeight.Bold,
                         color = accent,
+                        textAlign = TextAlign.End,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Box(
@@ -2119,6 +2798,14 @@ private data class MetricRankRow(
     val secondary: String,
 )
 
+internal fun referenceMetricColumnIndex(columns: List<ReferenceColumn>): Int? =
+    columns.indexOfFirst { it.numeric }.takeIf { it >= 0 }
+
+internal fun referenceMetricBarFraction(value: Double, maxValue: Double): Float {
+    if (maxValue <= 0.0) return 0f
+    return (abs(value) / maxValue).toFloat().coerceIn(0f, 1f)
+}
+
 internal fun sortReferenceRows(
     columns: List<ReferenceColumn>,
     rows: List<ReferenceRow>,
@@ -2151,6 +2838,13 @@ private fun ReferenceFullTable(
     table: ReferenceTable,
     accent: Color,
 ) {
+    if (table.rows.isEmpty()) {
+        ReferenceVisualEmptyState(
+            title = "暂无可用数据",
+            description = "当前表没有可显示的数据行。",
+        )
+        return
+    }
     val scroll = rememberScrollState()
     var sortColumnIndex by rememberSaveable(table.id) { mutableStateOf<Int?>(null) }
     var sortAscending by rememberSaveable(table.id) { mutableStateOf(true) }
@@ -2195,11 +2889,17 @@ private fun ReferenceFullTable(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.66f),
                 )
             }
-            ReferenceTableRow(table.columns, row, accent)
+            ReferenceTableRow(
+                columns = table.columns,
+                row = row,
+                accent = accent,
+                wrapText = true,
+            )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SolubilityMatrixView(matrix: SolubilityUiMatrix) {
     val horizontal = rememberScrollState()
@@ -2215,74 +2915,88 @@ private fun SolubilityMatrixView(matrix: SolubilityUiMatrix) {
             .padding(7.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            modifier = Modifier.horizontalScroll(horizontal),
-        ) {
-            MatrixCell(
-                text = "阳离子 \\ 阴离子",
-                width = 88.dp,
-                background = MaterialTheme.colorScheme.surfaceContainerHighest,
-                isHeader = true,
+        if (matrix.cations.isEmpty() || matrix.anions.isEmpty()) {
+            ReferenceVisualEmptyState(
+                title = "溶解性矩阵不完整",
+                description = "缺少阳离子或阴离子维度；不会用空白格补齐矩阵。",
             )
-            matrix.anions.forEach { anion ->
-                MatrixCell(
-                    text = anion,
-                    width = 53.dp,
-                    background = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    isHeader = true,
-                )
-            }
-        }
-        Column(
-            modifier = Modifier
-                .heightIn(max = 430.dp)
-                .verticalScroll(vertical),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            matrix.cations.forEach { cation ->
-                Row(
-                    modifier = Modifier.horizontalScroll(horizontal),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    MatrixCell(
-                        text = cation,
-                        width = 88.dp,
-                        background = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        isHeader = true,
-                    )
-                    matrix.anions.forEach { anion ->
-                        val mark = matrix.marks[cation to anion].orEmpty()
-                        val tint = when (mark) {
-                            "P" -> Color(0xFF2E8B74)
-                            "S" -> Color(0xFFD3922F)
-                            "I" -> Color(0xFFC45D58)
-                            else -> MaterialTheme.colorScheme.outline
-                        }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(horizontal),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         MatrixCell(
-                            text = mark.ifBlank { "—" },
-                            width = 53.dp,
-                            background = tint.copy(alpha = if (darkSurface) 0.28f else 0.14f),
-                            textColor = tint,
-                            description = matrix.notes[cation to anion].orEmpty(),
+                            text = "阳离子 \\ 阴离子",
+                            width = 88.dp,
+                            background = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            isHeader = true,
                         )
+                        matrix.anions.forEach { anion ->
+                            MatrixCell(
+                                text = anion,
+                                width = 53.dp,
+                                background = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                isHeader = true,
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 430.dp)
+                            .verticalScroll(vertical),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        matrix.cations.forEach { cation ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                MatrixCell(
+                                    text = cation,
+                                    width = 88.dp,
+                                    background =
+                                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    isHeader = true,
+                                )
+                                matrix.anions.forEach { anion ->
+                                    val mark = matrix.marks[cation to anion].orEmpty()
+                                    val tint = when (mark) {
+                                        "P" -> Color(0xFF2E8B74)
+                                        "S" -> Color(0xFFD3922F)
+                                        "I" -> Color(0xFFC45D58)
+                                        else -> MaterialTheme.colorScheme.outline
+                                    }
+                                    MatrixCell(
+                                        text = mark.ifBlank { "—" },
+                                        width = 53.dp,
+                                        background = tint.copy(
+                                            alpha = if (darkSurface) 0.28f else 0.14f,
+                                        ),
+                                        textColor = tint,
+                                        description =
+                                            matrix.notes[cation to anion].orEmpty(),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                MatrixLegendDot("P", "可溶", Color(0xFF2E8B74))
+                MatrixLegendDot("S", "微溶", Color(0xFFD3922F))
+                MatrixLegendDot("I", "难溶", Color(0xFFC45D58))
+                MatrixLegendDot("—", "无可靠数据", MaterialTheme.colorScheme.outline)
+            }
+            Text(
+                "横向滑动查看全部阴离子；颜色仅表示溶解性分类，具体条件以数据说明为准。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MatrixLegendDot("P", "可溶", Color(0xFF2E8B74))
-            MatrixLegendDot("S", "微溶", Color(0xFFD3922F))
-            MatrixLegendDot("I", "难溶", Color(0xFFC45D58))
-            MatrixLegendDot("—", "无可靠数据", MaterialTheme.colorScheme.outline)
-        }
-        Text(
-            "横向滑动查看全部阴离子；颜色仅表示溶解性分类，具体条件以数据说明为准。",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -2349,12 +3063,18 @@ private fun ReferenceTableHeader(
             .height(headerHeight)
             .background(
                 if (compactColoredRows) {
-                    MaterialTheme.colorScheme.surface.copy(alpha = 0.76f)
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f)
                 },
             )
             .drawBehind {
+                drawLine(
+                    color = accent.copy(alpha = 0.82f),
+                    start = Offset.Zero,
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1.dp.toPx(),
+                )
                 drawLine(
                     color = accent.copy(alpha = 0.72f),
                     start = Offset(0f, size.height),
@@ -2372,6 +3092,15 @@ private fun ReferenceTableHeader(
                         enabled = onSortColumn != null,
                         onClick = { onSortColumn?.invoke(index) },
                     )
+                    .semantics {
+                        if (onSortColumn != null) {
+                            contentDescription = if (sortColumnIndex == index) {
+                                "按${column.title}排序，当前${if (sortAscending) "升序" else "降序"}"
+                            } else {
+                                "按${column.title}排序"
+                            }
+                        }
+                    }
                     .padding(horizontal = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -2379,8 +3108,8 @@ private fun ReferenceTableHeader(
                 Text(
                     column.title,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = if (column.numeric) TextAlign.End else TextAlign.Start,
                     maxLines = 1,
@@ -2408,6 +3137,7 @@ private fun ReferenceTableRow(
     columns: List<ReferenceColumn>,
     row: ReferenceRow,
     accent: Color,
+    wrapText: Boolean = false,
 ) {
     val displayCells = referenceDisplayCells(columns, row).mapIndexed { index, value ->
         if (columns.getOrNull(index)?.key in PHASE_COLUMN_KEYS) {
@@ -2426,7 +3156,7 @@ private fun ReferenceTableRow(
                 text = displayCells.getOrNull(index) ?: "—",
                 modifier = Modifier
                     .width(referenceColumnWidth(column))
-                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                    .padding(horizontal = 7.dp, vertical = if (wrapText) 4.dp else 5.dp),
                 style = if (column.numeric) {
                     MaterialTheme.typography.labelMedium.copy(
                         fontFeatureSettings = "tnum",
@@ -2441,7 +3171,7 @@ private fun ReferenceTableRow(
                     MaterialTheme.colorScheme.onSurface
                 },
                 textAlign = if (column.numeric) TextAlign.End else TextAlign.Start,
-                maxLines = 1,
+                maxLines = if (wrapText && !column.numeric) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -2470,6 +3200,7 @@ private fun ReferenceEmptyState(
     hasCatalog: Boolean,
     hasFilters: Boolean,
     onClearFilters: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -2499,7 +3230,7 @@ private fun ReferenceEmptyState(
                 }
             }
             Text(
-                if (hasCatalog) "没有匹配的参考工具" else "暂无可注入的参考目录",
+                if (hasCatalog) "没有找到相关参考" else "参考数据暂不可用",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -2507,20 +3238,32 @@ private fun ReferenceEmptyState(
                 if (hasCatalog) {
                     "尝试更换关键词、分类，或清除筛选条件。"
                 } else {
-                    "使用 ReferenceCatalog 注入分类、列定义和数据行即可开始。"
+                    "当前没有可显示的参考表。可返回上一页，稍后再试。"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
-            if (hasFilters) {
-                TextButton(onClick = onClearFilters) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (hasFilters) {
+                    TextButton(onClick = onClearFilters) {
+                        Icon(
+                            Icons.Default.FilterAltOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("清除筛选")
+                    }
+                }
+                TextButton(onClick = onBack) {
                     Icon(
-                        Icons.Default.FilterAltOff,
+                        Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = null,
                         modifier = Modifier.size(17.dp),
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("清除筛选")
+                    Text(if (hasCatalog) "返回上一页" else "返回")
                 }
             }
         }

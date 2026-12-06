@@ -15,8 +15,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.FileProvider
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.RowScope
@@ -31,12 +33,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -57,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +96,8 @@ import io.github.periodictable.maintain.ui.AppViewModelFactory
 import io.github.periodictable.maintain.ui.CompareScreen
 import io.github.periodictable.maintain.ui.ChemistryScreen
 import io.github.periodictable.maintain.ui.ElementDetailScreen
+import io.github.periodictable.maintain.ui.ElementListScreen
+import io.github.periodictable.maintain.ui.ElementSearchScreen
 import io.github.periodictable.maintain.ui.IsotopeSearchScreen
 import io.github.periodictable.maintain.ui.NoteEditorScreen
 import io.github.periodictable.maintain.ui.PeriodicTableScreen
@@ -102,7 +113,9 @@ import io.github.periodictable.maintain.ui.MolarMassScreen
 import io.github.periodictable.maintain.ui.EnhancedMoleCalculatorScreen
 import io.github.periodictable.maintain.data.SolubilityMark
 import io.github.periodictable.maintain.ui.ReactionToolsScreen
+import io.github.periodictable.maintain.ui.ToolsHubScreen
 import io.github.periodictable.maintain.ui.ThemeMode
+import io.github.periodictable.maintain.ui.detailBackLabel
 import io.github.periodictable.maintain.ui.phaseZh
 import io.github.periodictable.maintain.ui.spectrumSourceZh
 import io.github.periodictable.maintain.ui.translateChemistryNote
@@ -155,27 +168,13 @@ class MainActivity : ComponentActivity() {
             }
             PeriodicTableTheme(darkTheme = darkTheme) {
                 BackHandler(enabled = state.screen != AppScreen.TABLE) {
-                    if (state.screen == AppScreen.NOTES && state.noteSaving) {
-                        return@BackHandler
-                    }
-                    when (state.screen) {
-                        AppScreen.DETAIL -> viewModel.openDetailOrigin()
-                        AppScreen.NOTES -> viewModel.backToDetail()
-                        AppScreen.COMPARE -> viewModel.finishCompare()
-                        AppScreen.CALCULATOR -> viewModel.backFromCalculator()
-                        AppScreen.ISOTOPES,
-                        AppScreen.REFERENCE_TABLES,
-                        AppScreen.REACTIONS,
-                        -> viewModel.backFromTool()
-                        else -> viewModel.openTable()
-                    }
+                    viewModel.navigateBack()
                 }
                 MaintainApp(
                     state = state,
                     viewModel = viewModel,
                     onInstallUpdate = ::installDownloadedUpdate,
                     onOpenGitHub = ::openGitHubReleases,
-                    backLabel = if (state.detailOrigin == AppScreen.SAVED) "返回收藏" else "返回周期表",
                 )
                 if (state.noteDiscardRequested) {
                     AlertDialog(
@@ -309,7 +308,6 @@ private fun MaintainApp(
     viewModel: AppViewModel,
     onInstallUpdate: () -> Unit,
     onOpenGitHub: () -> Unit,
-    backLabel: String,
 ) {
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -381,9 +379,13 @@ private fun MaintainApp(
                 )
         AppScreen.SAVED,
         AppScreen.NOTES,
+        AppScreen.TOOLS,
+        AppScreen.SETTINGS,
         AppScreen.ABOUT -> false
         AppScreen.DETAIL,
         AppScreen.COMPARE,
+        AppScreen.SEARCH,
+        AppScreen.LIST,
         AppScreen.CHEMISTRY,
         AppScreen.CALCULATOR,
         AppScreen.ISOTOPES,
@@ -398,6 +400,7 @@ private fun MaintainApp(
         }
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val saveableStateHolder = rememberSaveableStateHolder()
     LaunchedEffect(state.notice) {
         val notice = state.notice ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(
@@ -415,7 +418,11 @@ private fun MaintainApp(
         contentColor = MaterialTheme.colorScheme.onBackground,
     ) {
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = if (state.screen == AppScreen.DETAIL) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                WindowInsets.safeDrawing
+            },
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (state.screen.hasMainNavigation()) {
@@ -437,7 +444,52 @@ private fun MaintainApp(
                     }
                     .semantics { paneTitle = state.screen.accessibilityTitle() },
             ) {
-                when (state.screen) {
+                saveableStateHolder.SaveableStateProvider(state.screen.name) {
+                    when (state.screen) {
+                    AppScreen.SEARCH -> ElementSearchScreen(
+                        elements = state.elements,
+                        properties = state.elementProperties,
+                        extendedProperties = state.elementExtendedProperties,
+                        query = state.query,
+                        field = state.elementSearchField,
+                        selectedCategory = state.category,
+                        favorites = state.favorites,
+                        onQueryChange = viewModel::setQuery,
+                        onFieldChange = viewModel::setElementSearchField,
+                        onCategoryChange = viewModel::setCategory,
+                        onElementClick = viewModel::openElement,
+                        onElementLongClick = { element ->
+                            viewModel.addToCompare(element)
+                            viewModel.openCompare()
+                        },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                    )
+                    AppScreen.LIST -> ElementListScreen(
+                        elements = state.elements,
+                        properties = state.elementProperties,
+                        extendedProperties = state.elementExtendedProperties,
+                        sortField = state.sortField,
+                        sortAscending = state.sortAscending,
+                        favorites = state.favorites,
+                        onSortFieldChange = viewModel::setSortField,
+                        onSortDirectionChange = viewModel::setSortAscending,
+                        onElementClick = viewModel::openElement,
+                        onElementLongClick = { element ->
+                            viewModel.addToCompare(element)
+                            viewModel.openCompare()
+                        },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                    )
+                    AppScreen.TOOLS -> ToolsHubScreen(
+                        onOpenSaved = viewModel::openSaved,
+                        onOpenChemistry = viewModel::openChemistry,
+                        onOpenCalculator = viewModel::openCalculator,
+                        onOpenIsotopes = viewModel::openIsotopes,
+                        onOpenReferenceTables = viewModel::openReferenceTables,
+                        onOpenReactions = viewModel::openReactions,
+                        onOpenSettings = viewModel::openSettings,
+                        onOpenAboutPrivacy = viewModel::openAbout,
+                    )
                     AppScreen.DETAIL -> {
                         val element = state.selectedElement
                         if (element == null) {
@@ -460,7 +512,7 @@ private fun MaintainApp(
                                 onToggleFavorite = { viewModel.toggleFavorite(element) },
                                 onEditNote = viewModel::openNoteEditor,
                                 onRetryNoteLoad = viewModel::retryLoadNote,
-                                backLabel = backLabel,
+                                backLabel = detailBackLabel(state.detailOrigin),
                                 onCompare = {
                                     viewModel.addToCompare(element)
                                     viewModel.openCompare()
@@ -511,43 +563,49 @@ private fun MaintainApp(
                         onOpenCompare = viewModel::openCompare,
                         onRetry = viewModel::refreshSaved,
                         onRecover = viewModel::recoverUserData,
-                        onBack = viewModel::openTable,
+                        onBack = viewModel::navigateBack,
                     )
                     AppScreen.CHEMISTRY -> ChemistryScreen(
                         compounds = state.compounds,
                         elements = state.elements,
                         dataWarning = state.compoundDataWarning,
+                        query = state.chemistryQuery,
+                        kind = state.chemistryKind,
+                        onQueryChange = viewModel::setChemistryQuery,
+                        onKindChange = viewModel::setChemistryKind,
                         onCalculateFormula = viewModel::openCalculatorForFormula,
                         onOpenCalculator = viewModel::openCalculator,
-                        onBack = viewModel::openTable,
+                        onBack = viewModel::navigateBack,
                     )
                     AppScreen.CALCULATOR -> EnhancedMoleCalculatorScreen(
+                        elements = state.elements,
                         formula = state.formula,
                         result = state.molarMassResult,
                         error = state.formulaError,
                         onFormulaChange = viewModel::setFormula,
                         onCalculate = viewModel::calculateMolarMass,
-                        onBack = viewModel::backFromCalculator,
+                        onBack = viewModel::navigateBack,
                     )
                     AppScreen.ISOTOPES -> IsotopeSearchScreen(
                         elements = state.elements,
                         isotopesByElement = state.isotopes,
-                        onBack = viewModel::backFromTool,
+                        onBack = viewModel::navigateBack,
                         onIsotopeClick = { _, element ->
                             viewModel.openElement(element, origin = AppScreen.ISOTOPES)
                         },
                     )
                     AppScreen.REFERENCE_TABLES -> ReferenceTablesScreen(
                         catalog = referenceCatalog(state),
-                        onBack = viewModel::backFromTool,
+                        onBack = viewModel::navigateBack,
                     )
                     AppScreen.REACTIONS -> {
                         ReactionToolsScreen(
                             data = state.chemistryReferences,
-                            onBack = viewModel::backFromTool,
+                            elements = state.elements,
+                            onBack = viewModel::navigateBack,
                         )
                     }
-                    AppScreen.ABOUT -> AboutPrivacyScreen(
+                    AppScreen.SETTINGS -> AboutPrivacyScreen(
                         themeMode = state.themeMode,
                         onThemeModeChange = viewModel::setThemeMode,
                         tableForm = state.tableForm,
@@ -576,7 +634,11 @@ private fun MaintainApp(
                             )
                         },
                         onRecover = viewModel::recoverUserData,
-                        onBack = viewModel::openTable,
+                        onBack = viewModel::navigateBack,
+                    )
+                    AppScreen.ABOUT -> AboutPrivacyDestination(
+                        onBack = viewModel::navigateBack,
+                        onOpenSettings = viewModel::openSettings,
                     )
                     AppScreen.TABLE -> PeriodicTableScreen(
                         elements = state.elements,
@@ -627,10 +689,11 @@ private fun MaintainApp(
                         onOpenIsotopes = viewModel::openIsotopes,
                         onOpenReferenceTables = viewModel::openReferenceTables,
                         onOpenReactions = viewModel::openReactions,
-                        onOpenSettings = viewModel::openAbout,
+                        onOpenSettings = viewModel::openSettings,
                         listState = tableListState,
                         gridScrollState = tableGridScrollState,
                     )
+                }
                 }
             }
         }
@@ -639,10 +702,10 @@ private fun MaintainApp(
 
 private fun AppScreen.hasMainNavigation(): Boolean =
     this == AppScreen.TABLE ||
-        this == AppScreen.SAVED ||
-        this == AppScreen.CHEMISTRY ||
-        this == AppScreen.CALCULATOR ||
-        this == AppScreen.ABOUT
+        this == AppScreen.SEARCH ||
+        this == AppScreen.LIST ||
+        this == AppScreen.ISOTOPES ||
+        this == AppScreen.TOOLS
 
 internal fun referenceCatalog(
     state: io.github.periodictable.maintain.ui.MaintainState,
@@ -913,17 +976,24 @@ internal fun referenceCatalog(
             ReferenceTable(
                 id = "activity-series",
                 categoryId = "electrochemistry",
-                title = "标准还原半反应序",
-                description = "按标准还原电位 E° 排序的氧化还原电对，包含金属、非金属与难溶盐电对。",
+                title = data.metalActivitySeries.title.ifBlank { "金属活动性顺序" },
+                description = data.metalActivitySeries.note.ifBlank {
+                    "按水溶液中金属失去电子能力由强到弱排列。"
+                },
                 columns = listOf(
                     ReferenceColumn("rank", "次序", 0.55f, numeric = true),
-                    ReferenceColumn("half", "还原半反应", 2.0f),
-                    ReferenceColumn("potential", "E° / V", 0.8f, numeric = true),
+                    ReferenceColumn("symbol", "元素", 0.7f),
+                    ReferenceColumn("name", "中文名", 1.0f),
                 ),
-                rows = data.electrochemicalSeries.mapIndexed { index, entry ->
-                    ReferenceRow(entry.id, (index + 1).toString(), listOf(entry.halfReaction, entry.eStandardV.toString()))
+                rows = data.metalActivitySeries.order.mapIndexed { index, entry ->
+                    ReferenceRow(
+                        id = "activity-${entry.symbol}",
+                        header = "${entry.symbol} · ${entry.nameZh}",
+                        cells = listOf((index + 1).toString(), entry.symbol, entry.nameZh),
+                    )
                 },
-                tags = listOf("标准电位", "氧化还原", "电化学序"),
+                tags = listOf("金属活动性", "置换反应", "电化学序"),
+                sourceLabel = "水溶液，25 °C；金属活动性顺序不等同于标准电极电位表",
             ),
         )
         add(
@@ -1090,6 +1160,9 @@ internal fun referenceCatalog(
 
 private fun AppScreen.accessibilityTitle(): String = when (this) {
     AppScreen.TABLE -> "元素周期表"
+    AppScreen.SEARCH -> "元素搜索"
+    AppScreen.LIST -> "元素列表"
+    AppScreen.TOOLS -> "更多工具"
     AppScreen.DETAIL -> "元素详情"
     AppScreen.NOTES -> "元素笔记"
     AppScreen.COMPARE -> "元素对比"
@@ -1099,7 +1172,8 @@ private fun AppScreen.accessibilityTitle(): String = when (this) {
     AppScreen.ISOTOPES -> "同位素搜索"
     AppScreen.REFERENCE_TABLES -> "化学实用图表"
     AppScreen.REACTIONS -> "化学反应与术语"
-    AppScreen.ABOUT -> "设置、更新与隐私"
+    AppScreen.SETTINGS -> "设置"
+    AppScreen.ABOUT -> "关于与隐私"
 }
 
 @Composable
@@ -1126,38 +1200,38 @@ private fun MainNavigationBar(
         ) {
             AppNavigationItem(
                 selected = selectedScreen == AppScreen.TABLE,
-                label = "元素",
+                label = "周期表",
                 actionLabel = "打开周期表",
                 onClick = viewModel::openTable,
                 icon = { Icon(Icons.Default.GridView, contentDescription = null) },
             )
             AppNavigationItem(
-                selected = selectedScreen == AppScreen.CHEMISTRY,
-                label = "化学",
-                actionLabel = "打开化学物质与化学式",
-                onClick = viewModel::openChemistry,
+                selected = selectedScreen == AppScreen.SEARCH,
+                label = "搜索",
+                actionLabel = "打开元素搜索",
+                onClick = viewModel::openSearch,
+                icon = { Icon(Icons.Default.Search, contentDescription = null) },
+            )
+            AppNavigationItem(
+                selected = selectedScreen == AppScreen.LIST,
+                label = "列表",
+                actionLabel = "打开元素列表",
+                onClick = viewModel::openElementList,
+                icon = { Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null) },
+            )
+            AppNavigationItem(
+                selected = selectedScreen == AppScreen.ISOTOPES,
+                label = "同位素",
+                actionLabel = "打开同位素搜索",
+                onClick = viewModel::openIsotopes,
                 icon = { Icon(Icons.Default.Science, contentDescription = null) },
             )
             AppNavigationItem(
-                selected = selectedScreen == AppScreen.SAVED,
-                label = "收藏",
-                actionLabel = "打开收藏与笔记",
-                onClick = viewModel::openSaved,
-                icon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
-            )
-            AppNavigationItem(
-                selected = selectedScreen == AppScreen.CALCULATOR,
-                label = "计算",
-                actionLabel = "打开摩尔质量计算",
-                onClick = viewModel::openCalculator,
-                icon = { Icon(Icons.Default.Calculate, contentDescription = null) },
-            )
-            AppNavigationItem(
-                selected = selectedScreen == AppScreen.ABOUT,
-                label = "设置",
-                actionLabel = "打开设置",
-                onClick = viewModel::openAbout,
-                icon = { Icon(Icons.Default.Info, contentDescription = null) },
+                selected = selectedScreen == AppScreen.TOOLS,
+                label = "更多",
+                actionLabel = "打开更多工具",
+                onClick = viewModel::openTools,
+                icon = { Icon(Icons.Default.MoreVert, contentDescription = null) },
             )
         }
     }
@@ -1234,6 +1308,108 @@ private fun RowScope.AppNavigationItem(
             },
         label = null,
     )
+}
+
+@Composable
+private fun AboutPrivacyDestination(
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "关于与隐私",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        text = "版本、数据与许可",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(AppVisualTokens.PageGutter),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AboutInfoSection(
+                title = "元素周期表维护版",
+                body = "版本 ${BuildConfig.VERSION_NAME}\n" +
+                    "离线元素数据与化学参考工具。",
+            )
+            AboutInfoSection(
+                title = "隐私说明",
+                body = "收藏、笔记和外观偏好默认保存在本机，不会随更新上传。" +
+                    "更新检查会访问配置的发布地址。",
+            )
+            AboutInfoSection(
+                title = "数据与来源",
+                body = "元素与化学参考数据随应用离线打包；导出备份仅在用户主动操作时写入所选位置。",
+            )
+            OutlinedButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.size(8.dp))
+                Text("打开应用设置")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutInfoSection(
+    title: String,
+    body: String,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package io.github.periodictable.maintain.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Upload
@@ -62,10 +65,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -91,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.periodictable.maintain.BuildConfig
+import io.github.periodictable.maintain.data.ChemicalGlossary
 import io.github.periodictable.maintain.data.Element
 import io.github.periodictable.maintain.data.SavedNote
 import io.github.periodictable.maintain.data.MolarMassResult
@@ -122,7 +128,9 @@ fun NoteEditorScreen(
     onBack: () -> Unit,
     onRetryLoad: () -> Unit = {},
 ) {
-    var confirmDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var confirmDelete by rememberSaveable(key = NOTE_CONFIRM_DELETE_SAVE_KEY) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
     Scaffold(
         modifier = Modifier,
         topBar = {
@@ -438,6 +446,8 @@ fun AboutPrivacyScreen(
     onTableFormChange: (PeriodicTableForm) -> Unit = {},
     cellMetric: ElementCellMetric = ElementCellMetric.NONE,
     onCellMetricChange: (ElementCellMetric) -> Unit = {},
+    tableZoom: Float = PeriodicTablePreferences.DEFAULT_ZOOM,
+    onTableZoomChange: (Float) -> Unit = {},
     lanthanidesExpanded: Boolean = true,
     actinidesExpanded: Boolean = true,
     onLanthanidesExpandedChange: (Boolean) -> Unit = {},
@@ -458,26 +468,47 @@ fun AboutPrivacyScreen(
     onRecover: () -> Unit = {},
     onBack: () -> Unit,
 ) {
-    var confirmRecovery by androidx.compose.runtime.remember {
+    var confirmRecovery by rememberSaveable(key = SETTINGS_CONFIRM_RECOVERY_SAVE_KEY) {
         androidx.compose.runtime.mutableStateOf(false)
     }
-    var showPrivacy by androidx.compose.runtime.remember {
+    var showPrivacy by rememberSaveable(key = SETTINGS_SHOW_PRIVACY_SAVE_KEY) {
         androidx.compose.runtime.mutableStateOf(false)
     }
-    var showDocuments by androidx.compose.runtime.remember {
+    var showDocuments by rememberSaveable(key = SETTINGS_SHOW_DOCUMENTS_SAVE_KEY) {
         androidx.compose.runtime.mutableStateOf(false)
     }
-    var confirmImport by androidx.compose.runtime.remember {
+    var confirmImport by rememberSaveable(key = SETTINGS_CONFIRM_IMPORT_SAVE_KEY) {
         androidx.compose.runtime.mutableStateOf(false)
     }
     var metricMenuExpanded by androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateOf(false)
     }
-    var tableSettingsExpanded by rememberSaveable {
+    var tableSettingsExpanded by rememberSaveable(key = SETTINGS_TABLE_EXPANDED_SAVE_KEY) {
         androidx.compose.runtime.mutableStateOf(false)
     }
-    var toolsExpanded by rememberSaveable {
+    var toolsExpanded by rememberSaveable(key = SETTINGS_TOOLS_EXPANDED_SAVE_KEY) {
         androidx.compose.runtime.mutableStateOf(false)
+    }
+    var showGlossary by rememberSaveable(key = SETTINGS_SHOW_GLOSSARY_SAVE_KEY) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    var displayedTableZoom by rememberSaveable(key = SETTINGS_TABLE_ZOOM_SAVE_KEY) {
+        mutableFloatStateOf(
+            tableZoom.coerceIn(
+                PeriodicTablePreferences.MIN_ZOOM,
+                PeriodicTablePreferences.MAX_ZOOM,
+            ),
+        )
+    }
+    LaunchedEffect(tableZoom) {
+        displayedTableZoom = tableZoom.coerceIn(
+            PeriodicTablePreferences.MIN_ZOOM,
+            PeriodicTablePreferences.MAX_ZOOM,
+        )
+    }
+    if (showGlossary) {
+        ChemicalGlossaryScreen(onBack = { showGlossary = false })
+        return
     }
     Column(
         modifier = Modifier
@@ -577,6 +608,20 @@ fun AboutPrivacyScreen(
                         }
                     }
                     SettingsDivider()
+                    SettingsSliderRow(
+                        title = "表格缩放",
+                        supporting = "调整周期表的默认显示比例",
+                        value = displayedTableZoom,
+                        valueRange = PeriodicTablePreferences.MIN_ZOOM..
+                            PeriodicTablePreferences.MAX_ZOOM,
+                        steps = 5,
+                        valueLabel = "${(displayedTableZoom * 100).toInt()}%",
+                        onValueChange = { value ->
+                            displayedTableZoom = value
+                            onTableZoomChange(value)
+                        },
+                    )
+                    SettingsDivider()
                     SettingsSwitchRow(
                         title = "镧系分组",
                         supporting = "57–71 号元素",
@@ -605,9 +650,15 @@ fun AboutPrivacyScreen(
                     SettingsToolTile("实用图表", Icons.Default.TableChart, onOpenReferenceTables)
                     SettingsDivider()
                     SettingsToolTile(
-                        "反应与词典",
+                        "化学反应",
                         Icons.AutoMirrored.Filled.MenuBook,
                         onOpenReactions,
+                    )
+                    SettingsDivider()
+                    SettingsToolTile(
+                        "化学术语词典",
+                        Icons.Default.Search,
+                        onClick = { showGlossary = true },
                     )
                     SettingsDivider()
                     SettingsToolTile("摩尔计算", Icons.Default.Calculate, onOpenCalculator)
@@ -788,17 +839,19 @@ fun AboutPrivacyScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("更新日期：2026-12-05", style = MaterialTheme.typography.bodySmall)
+                    Text("更新日期：2026-12-06", style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "1. 默认离线，不收集设备使用数据。只有点击“检查更新”时，应用才会访问 " +
-                            "Aigooz/PeriodicTableMaintain 项目的发布页面；不会自动查询版本，" +
-                            "也不包含广告、数据分析、故障上报或远程配置功能。",
+                        "1. 应用离线可用，不收集设备使用数据。启动约 1.2 秒后会自动检查更新；若距" +
+                            "上次成功检查不足 24 小时则跳过。用户主动点击“检查更新”时也会访问 " +
+                            "GitHub API，读取 Aigooz/PeriodicTableMaintain 项目的发布信息。自动检查" +
+                            "只读取版本信息，不会自动下载或安装更新；应用不包含广告、数据分析、" +
+                            "故障上报或远程配置功能。",
                     )
                     Text("2. 收藏、笔记、主题与显示方式只存放在应用私有数据库。笔记内容不会写入系统日志。")
                     Text("3. 系统备份和设备迁移已关闭。用户可以主动通过系统文件选择器导出结构化备份文件；文件内容未由应用加密，接收方和存储位置由用户选择。")
                     Text("4. 导入备份前会校验格式、数量上限、元素范围和字段类型；校验失败不会改动现有数据。重置操作会删除本机收藏、笔记和外观偏好。")
                     Text(
-                        "5. 开机广播权限用于恢复桌面小组件的每日刷新；网络权限只用于主动检查更新；" +
+                        "5. 开机广播权限用于恢复桌面小组件的每日刷新；网络权限只用于检查或下载更新；" +
                             "安装外部应用权限只在安装已完整下载并校验的更新包时请求。系统兼容组件" +
                             "还会声明仅供相同签名应用使用的内部动态广播权限。不申请外部存储、位置、" +
                             "相机、麦克风或后台服务权限。",
@@ -828,7 +881,261 @@ fun AboutPrivacyScreen(
 }
 
 @Composable
-private fun SettingsTopBar(onBack: () -> Unit) {
+private fun ChemicalGlossaryScreen(
+    onBack: () -> Unit,
+) {
+    var query by rememberSaveable(key = GLOSSARY_QUERY_SAVE_KEY) {
+        androidx.compose.runtime.mutableStateOf("")
+    }
+    var selectedCategoryName by rememberSaveable(key = GLOSSARY_CATEGORY_SAVE_KEY) {
+        androidx.compose.runtime.mutableStateOf<String?>(null)
+    }
+    val selectedCategory = selectedCategoryName?.let { savedName ->
+        io.github.periodictable.maintain.data.ChemicalGlossaryCategory.entries
+            .firstOrNull { it.name == savedName }
+    }
+    val matches = androidx.compose.runtime.remember(query, selectedCategory) {
+        io.github.periodictable.maintain.data.searchChemicalGlossary(query)
+            .filter { selectedCategory == null || it.category == selectedCategory }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        SettingsTopBar(
+            onBack = onBack,
+            title = "化学术语词典",
+            subtitle = "中文释义 · English term",
+        )
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AppVisualTokens.PageGutter, vertical = 8.dp),
+            singleLine = true,
+            leadingIcon = {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            placeholder = {
+                Text("搜索中文名、英文名、别名或释义")
+            },
+            trailingIcon = if (query.isNotBlank()) {
+                {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(
+                            Icons.Default.Cancel,
+                            contentDescription = "清除术语搜索",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            shape = RoundedCornerShape(6.dp),
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(
+                start = AppVisualTokens.PageGutter,
+                end = AppVisualTokens.PageGutter,
+                bottom = 8.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item(key = "glossary-category-all") {
+                FilterChip(
+                    selected = selectedCategory == null,
+                    onClick = { selectedCategoryName = null },
+                    label = { Text("全部领域") },
+                )
+            }
+            items(
+                items = io.github.periodictable.maintain.data.ChemicalGlossaryCategory.entries,
+                key = { it.name },
+            ) { category ->
+                FilterChip(
+                    selected = selectedCategory == category,
+                    onClick = { selectedCategoryName = category.name },
+                    label = { Text(category.displayName) },
+                )
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                start = AppVisualTokens.PageGutter,
+                end = AppVisualTokens.PageGutter,
+                bottom = 16.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            buildString {
+                                append("${matches.size} 条术语")
+                                selectedCategory?.let {
+                                    append(" · ")
+                                    append(it.displayName)
+                                }
+                                if (query.isNotBlank()) append(" · 已筛选")
+                            },
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (query.isNotBlank() || selectedCategory != null) {
+                            TextButton(
+                                onClick = {
+                                    query = ""
+                                    selectedCategoryName = null
+                                },
+                            ) {
+                                Text("清除筛选")
+                            }
+                        }
+                    }
+                }
+            }
+            if (matches.isEmpty()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                "没有匹配的术语",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "试试更短的关键词、英文名，或切换到“全部领域”。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            io.github.periodictable.maintain.data.ChemicalGlossaryCategory.entries.forEach { category ->
+                val categoryEntries = matches.filter { it.category == category }
+                if (categoryEntries.isNotEmpty()) {
+                    item(key = "glossary-heading-${category.name}") {
+                        Text(
+                            category.displayName,
+                            modifier = Modifier.padding(
+                                start = 2.dp,
+                                top = 5.dp,
+                                bottom = 1.dp,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    items(categoryEntries, key = { it.id }) { entry ->
+                        GlossaryEntryCard(entry)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlossaryEntryCard(
+    entry: io.github.periodictable.maintain.data.ChemicalGlossaryEntry,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(7.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.5.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    entry.chineseName,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    entry.englishName,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.56f),
+            ) {
+                Text(
+                    entry.category.displayName,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+            Text(
+                entry.definition,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (entry.aliases.isNotEmpty()) {
+                Text(
+                    "别名：${entry.aliases.joinToString(" · ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTopBar(
+    onBack: () -> Unit,
+    title: String = "设置",
+    subtitle: String = "外观、工具与更新",
+) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column {
             Row(
@@ -870,14 +1177,14 @@ private fun SettingsTopBar(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     Text(
-                        "设置",
+                        title,
                         modifier = Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
                     Text(
-                        "外观、工具与更新",
+                        subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1024,6 +1331,61 @@ private fun SettingsSwitchRow(
         androidx.compose.material3.Switch(
             checked = checked,
             onCheckedChange = null,
+        )
+    }
+}
+
+@Composable
+private fun SettingsSliderRow(
+    title: String,
+    supporting: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    valueLabel: String,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    supporting,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            ) {
+                Text(
+                    valueLabel,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        androidx.compose.material3.Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -1674,7 +2036,7 @@ private val bundledDocuments = listOf(
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun BundledDocumentsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var selectedDocumentIndex by androidx.compose.runtime.remember {
+    var selectedDocumentIndex by rememberSaveable(key = SETTINGS_DOCUMENT_INDEX_SAVE_KEY) {
         androidx.compose.runtime.mutableIntStateOf(0)
     }
     var documentText by androidx.compose.runtime.remember {
@@ -1776,7 +2138,9 @@ fun SavedScreen(
     onRecover: () -> Unit = {},
     onBack: () -> Unit,
 ) {
-    var confirmRecovery by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var confirmRecovery by rememberSaveable(key = SAVED_CONFIRM_RECOVERY_SAVE_KEY) {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
         Column(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.weight(1f),
@@ -2092,3 +2456,17 @@ fun MolarMassScreen(
 
 private fun formatAtomCount(count: Double): String =
     if (count == count.toLong().toDouble()) count.toLong().toString() else count.toString()
+
+private const val NOTE_CONFIRM_DELETE_SAVE_KEY = "note_editor_confirm_delete_v1"
+private const val SETTINGS_CONFIRM_RECOVERY_SAVE_KEY = "settings_confirm_recovery_v1"
+private const val SETTINGS_SHOW_PRIVACY_SAVE_KEY = "settings_show_privacy_v1"
+private const val SETTINGS_SHOW_DOCUMENTS_SAVE_KEY = "settings_show_documents_v1"
+private const val SETTINGS_CONFIRM_IMPORT_SAVE_KEY = "settings_confirm_import_v1"
+private const val SETTINGS_TABLE_EXPANDED_SAVE_KEY = "settings_table_expanded_v1"
+private const val SETTINGS_TOOLS_EXPANDED_SAVE_KEY = "settings_tools_expanded_v1"
+private const val SETTINGS_SHOW_GLOSSARY_SAVE_KEY = "settings_show_glossary_v1"
+private const val SETTINGS_TABLE_ZOOM_SAVE_KEY = "settings_table_zoom_v1"
+private const val SETTINGS_DOCUMENT_INDEX_SAVE_KEY = "settings_document_index_v1"
+private const val SAVED_CONFIRM_RECOVERY_SAVE_KEY = "saved_confirm_recovery_v1"
+private const val GLOSSARY_QUERY_SAVE_KEY = "chemical_glossary_query_v1"
+private const val GLOSSARY_CATEGORY_SAVE_KEY = "chemical_glossary_category_v1"

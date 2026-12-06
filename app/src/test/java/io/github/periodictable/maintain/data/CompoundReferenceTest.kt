@@ -12,9 +12,10 @@ class CompoundReferenceTest {
         val data = CompoundReferenceParser.parse(locateAsset("compound_references.json").readText())
 
         assertEquals(0, data.rejectedRecords)
-        assertEquals(72, data.compounds.size)
-        assertEquals(36, data.compounds.count { it.kind == CompoundKind.INORGANIC })
-        assertEquals(36, data.compounds.count { it.kind == CompoundKind.ORGANIC })
+        assertTrue(data.rejections.isEmpty())
+        assertEquals(92, data.compounds.size)
+        assertEquals(46, data.compounds.count { it.kind == CompoundKind.INORGANIC })
+        assertEquals(46, data.compounds.count { it.kind == CompoundKind.ORGANIC })
         assertEquals(data.compounds.size, data.compounds.map { it.id }.distinct().size)
     }
 
@@ -50,6 +51,14 @@ class CompoundReferenceTest {
         assertEquals("ethanol", filter(compounds, "C2H5OH").first().id)
         assertEquals("ethanol", filter(compounds, "C2H6O").first().id)
         assertEquals("hydrogen-peroxide", filter(compounds, "双氧水").first().id)
+        assertEquals("copper-ii-sulfate-pentahydrate", filter(compounds, "CuSO4·5H2O").first().id)
+        assertEquals("copper-ii-sulfate-pentahydrate", filter(compounds, "CuSO4.5H2O").first().id)
+        assertEquals("copper-ii-sulfate-pentahydrate", filter(compounds, "CuSO45H2O").first().id)
+        assertEquals("copper-ii-sulfate-pentahydrate", filter(compounds, "CuSO₄·5H₂O").first().id)
+        assertEquals("copper-ii-sulfate-pentahydrate", filter(compounds, "ＣｕＳＯ₄．５Ｈ₂Ｏ").first().id)
+        assertEquals("copper-ii-sulfate-pentahydrate", filter(compounds, "cuso₄ ⋅ 5h₂o").first().id)
+        assertTrue(filter(compounds, "C₆H₁₂O₆").any { it.id == "glucose" })
+        assertTrue(filter(compounds, "C₆H₁₂O₆").any { it.id == "fructose" })
     }
 
     @Test
@@ -73,13 +82,31 @@ class CompoundReferenceTest {
         val duplicate = compoundJson(id = "valid", formula = "H2O2", kind = "INORGANIC")
         val unknownKind = compoundJson(id = "unknown-kind", formula = "NaCl", kind = "ORGANOMETALLIC")
         val invalidFormula = compoundJson(id = "invalid-formula", formula = "H₂O", kind = "INORGANIC")
+        val invalidMolecularFormula = compoundJson(
+            id = "invalid-molecular-formula",
+            formula = "H2O",
+            kind = "INORGANIC",
+            molecularFormula = "H2O.",
+        )
+        val invalidFormulaAliases = compoundJson(
+            id = "invalid-formula-aliases",
+            formula = "H2O",
+            kind = "INORGANIC",
+            formulaAliases = listOf("c2h6o"),
+        )
         val data = CompoundReferenceParser.parse(
-            """{"compounds":[$valid,$duplicate,$unknownKind,$invalidFormula]}""",
+            """{"compounds":[$valid,$duplicate,$unknownKind,$invalidFormula,$invalidMolecularFormula,$invalidFormulaAliases]}""",
         )
 
         assertEquals(1, data.compounds.size)
         assertEquals("valid", data.compounds.single().id)
-        assertEquals(3, data.rejectedRecords)
+        assertEquals(5, data.rejectedRecords)
+        assertEquals(data.rejectedRecords, data.rejections.size)
+        assertTrue(data.rejections.any { "duplicate" in it.reason })
+        assertTrue(data.rejections.any { "unknown compound kind" in it.reason })
+        assertTrue(data.rejections.any { "formula" in it.reason })
+        assertTrue(data.rejections.any { "molecularFormula" in it.reason })
+        assertTrue(data.rejections.any { "formulaAliases" in it.reason })
     }
 
     @Test
@@ -87,6 +114,33 @@ class CompoundReferenceTest {
         assertThrows(Exception::class.java) {
             CompoundReferenceParser.parse("""{"compounds":[""")
         }
+    }
+
+    @Test
+    fun malformedRootAndCompoundsObjectFailExplicitly() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CompoundReferenceParser.parse("{}")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CompoundReferenceParser.parse("""{"compounds":{}}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CompoundReferenceParser.parse("[]")
+        }
+    }
+
+    @Test
+    fun malformedRecordsAreSkippedWithDiagnostics() {
+        val valid = compoundJson(id = "valid")
+        val data = CompoundReferenceParser.parse(
+            """{"compounds":[$valid,42,{"id":"missing-formula"}]}""",
+        )
+
+        assertEquals(1, data.compounds.size)
+        assertEquals(2, data.rejectedRecords)
+        assertEquals(data.rejectedRecords, data.rejections.size)
+        assertTrue(data.rejections.any { "record must be an object" in it.reason })
+        assertTrue(data.rejections.any { "formula" in it.reason })
     }
 
     @Test
@@ -108,15 +162,22 @@ class CompoundReferenceTest {
     private fun filter(compounds: List<CompoundReference>, query: String) =
         CompoundReferenceSearch.filter(compounds, query, kind = null)
 
-    private fun compoundJson(id: String, formula: String, kind: String) = """
+    private fun compoundJson(
+        id: String = "record",
+        formula: String = "H2O",
+        kind: String = "INORGANIC",
+        molecularFormula: String = "",
+        formulaAliases: List<String> = emptyList(),
+        aliases: List<String> = emptyList(),
+    ) = """
         {
           "id": "$id",
           "formula": "$formula",
-          "molecularFormula": "",
-          "formulaAliases": [],
+          "molecularFormula": "$molecularFormula",
+          "formulaAliases": ${formulaAliases.toJsonArray()},
           "nameZh": "测试物质",
           "nameEn": "Test compound",
-          "aliases": [],
+          "aliases": ${aliases.toJsonArray()},
           "kind": "$kind",
           "tags": ["测试"],
           "phase": "未知",
@@ -125,6 +186,9 @@ class CompoundReferenceTest {
           "safetyNote": ""
         }
     """.trimIndent()
+
+    private fun List<String>.toJsonArray(): String =
+        joinToString(prefix = "[", postfix = "]") { "\"$it\"" }
 
     private fun bundledElements(): List<Element> =
         ElementJsonParser.parse(locateAsset("elements_base.json").readText())

@@ -29,6 +29,7 @@ import io.github.periodictable.maintain.data.RestoredNoteDraft
 import io.github.periodictable.maintain.data.SavedNote
 import io.github.periodictable.maintain.data.BackupFileWriter
 import io.github.periodictable.maintain.data.ChemistryReferenceData
+import io.github.periodictable.maintain.data.CompoundKind
 import io.github.periodictable.maintain.data.CompoundReference
 import io.github.periodictable.maintain.data.UserDataBackupReader
 import io.github.periodictable.maintain.data.UserDataBackupCodec
@@ -83,13 +84,14 @@ data class MaintainState(
         > = emptyMap(),
     val elementExtendedProperties: Map<Int, ElementExtendedProperties> = emptyMap(),
     val query: String = "",
+    val elementSearchField: ElementSearchField = ElementSearchField.ALL,
     val category: ElementCategory? = null,
     val favorites: Set<Int> = emptySet(),
     val selectedElement: Element? = null,
     val screen: AppScreen = AppScreen.TABLE,
     val detailOrigin: AppScreen = AppScreen.TABLE,
     val compareOrigin: AppScreen = AppScreen.TABLE,
-    val toolOrigin: AppScreen = AppScreen.TABLE,
+    val toolOriginStack: List<AppScreen> = emptyList(),
     val calculatorOrigin: AppScreen = AppScreen.TABLE,
     val compare: List<Element> = emptyList(),
     val noteDraft: String = "",
@@ -109,6 +111,8 @@ data class MaintainState(
     val molarMassResult: MolarMassResult? = null,
     val formulaError: String? = null,
     val compounds: List<CompoundReference> = emptyList(),
+    val chemistryQuery: String = "",
+    val chemistryKind: CompoundKind? = null,
     val chemistryReferences: ChemistryReferenceData = ChemistryReferenceData(),
     val molecularDipoles: MolecularDipoleData = MolecularDipoleData(),
     val compoundDataWarning: String? = null,
@@ -133,6 +137,9 @@ data class MaintainState(
 
 enum class AppScreen {
     TABLE,
+    SEARCH,
+    LIST,
+    TOOLS,
     DETAIL,
     NOTES,
     COMPARE,
@@ -142,8 +149,66 @@ enum class AppScreen {
     ISOTOPES,
     REFERENCE_TABLES,
     REACTIONS,
+    SETTINGS,
     ABOUT,
 }
+
+internal enum class ScreenBackAction {
+    TABLE,
+    DETAIL_ORIGIN,
+    NOTE_EDITOR,
+    COMPARE_ORIGIN,
+    CALCULATOR_ORIGIN,
+    TOOL_ORIGIN,
+}
+
+internal fun screenBackAction(screen: AppScreen): ScreenBackAction = when (screen) {
+    AppScreen.DETAIL -> ScreenBackAction.DETAIL_ORIGIN
+    AppScreen.NOTES -> ScreenBackAction.NOTE_EDITOR
+    AppScreen.COMPARE -> ScreenBackAction.COMPARE_ORIGIN
+    AppScreen.CALCULATOR -> ScreenBackAction.CALCULATOR_ORIGIN
+    AppScreen.SAVED,
+    AppScreen.CHEMISTRY,
+    AppScreen.ISOTOPES,
+    AppScreen.REFERENCE_TABLES,
+    AppScreen.REACTIONS,
+    AppScreen.SETTINGS,
+    AppScreen.ABOUT,
+    -> ScreenBackAction.TOOL_ORIGIN
+    AppScreen.TABLE,
+    AppScreen.SEARCH,
+    AppScreen.LIST,
+    AppScreen.TOOLS,
+    -> ScreenBackAction.TABLE
+}
+
+internal const val MAX_TOOL_ORIGIN_STACK_SIZE = 16
+
+internal data class ToolOriginPop(
+    val origin: AppScreen?,
+    val remaining: List<AppScreen>,
+)
+
+internal fun pushToolOrigin(
+    stack: List<AppScreen>,
+    origin: AppScreen,
+    maxSize: Int = MAX_TOOL_ORIGIN_STACK_SIZE,
+): List<AppScreen> {
+    val limit = maxSize.coerceAtLeast(1)
+    val current = stack.takeLast(limit)
+    if (current.lastOrNull() == origin) return current
+    return (current + origin).takeLast(limit)
+}
+
+internal fun popToolOrigin(stack: List<AppScreen>): ToolOriginPop =
+    if (stack.isEmpty()) {
+        ToolOriginPop(origin = null, remaining = emptyList())
+    } else {
+        ToolOriginPop(
+            origin = stack.last(),
+            remaining = stack.dropLast(1),
+        )
+    }
 
 internal fun calculatorReturnTarget(
     origin: AppScreen,
@@ -151,8 +216,12 @@ internal fun calculatorReturnTarget(
 ): AppScreen = when (origin) {
     AppScreen.DETAIL -> if (hasSelectedElement) AppScreen.DETAIL else AppScreen.TABLE
     AppScreen.TABLE,
+    AppScreen.SEARCH,
+    AppScreen.LIST,
+    AppScreen.TOOLS,
     AppScreen.SAVED,
     AppScreen.CHEMISTRY,
+    AppScreen.SETTINGS,
     AppScreen.ABOUT,
     -> origin
     else -> AppScreen.TABLE
@@ -164,12 +233,34 @@ internal fun toolReturnTarget(
 ): AppScreen = when (origin) {
     AppScreen.DETAIL -> if (hasSelectedElement) AppScreen.DETAIL else AppScreen.TABLE
     AppScreen.TABLE,
+    AppScreen.SEARCH,
+    AppScreen.LIST,
+    AppScreen.TOOLS,
     AppScreen.ABOUT,
     AppScreen.CHEMISTRY,
     AppScreen.SAVED,
+    AppScreen.ISOTOPES,
+    AppScreen.REFERENCE_TABLES,
+    AppScreen.REACTIONS,
+    AppScreen.SETTINGS,
     -> origin
     else -> AppScreen.TABLE
 }
+
+internal fun detailBackLabel(origin: AppScreen): String = when (origin) {
+    AppScreen.TABLE -> "返回周期表"
+    AppScreen.SEARCH -> "返回元素搜索"
+    AppScreen.LIST -> "返回元素列表"
+    AppScreen.SAVED -> "返回收藏"
+    AppScreen.ISOTOPES -> "返回同位素"
+    AppScreen.TOOLS -> "返回更多"
+    AppScreen.SETTINGS -> "返回设置"
+    AppScreen.ABOUT -> "返回关于与隐私"
+    else -> "返回工具"
+}
+
+internal fun chemistryKindFromStorage(value: String?): CompoundKind? =
+    value?.let { stored -> CompoundKind.entries.firstOrNull { it.name == stored } }
 
 class AppViewModel(
     private val repository: ElementRepository,
@@ -184,6 +275,11 @@ class AppViewModel(
     private val _state = MutableStateFlow(
         MaintainState(
             query = savedStateHandle[KEY_QUERY] ?: "",
+            elementSearchField = savedStateHandle.get<String>(KEY_ELEMENT_SEARCH_FIELD)
+                ?.let { value ->
+                    ElementSearchField.entries.firstOrNull { it.name == value }
+                }
+                ?: ElementSearchField.ALL,
             category = savedStateHandle.get<String>(KEY_CATEGORY)
                 ?.let { ElementCategory.fromId(it) }
                 ?.takeUnless { it == ElementCategory.UNKNOWN },
@@ -196,9 +292,7 @@ class AppViewModel(
             compareOrigin = savedStateHandle.get<String>(KEY_COMPARE_ORIGIN)
                 ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
                 ?: AppScreen.TABLE,
-            toolOrigin = savedStateHandle.get<String>(KEY_TOOL_ORIGIN)
-                ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
-                ?: AppScreen.TABLE,
+            toolOriginStack = restoreToolOriginStack(savedStateHandle),
             calculatorOrigin = savedStateHandle.get<String>(KEY_CALCULATOR_ORIGIN)
                 ?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
                 ?: AppScreen.TABLE,
@@ -212,6 +306,8 @@ class AppViewModel(
             selectedElementNumber = savedStateHandle.get<Int>(KEY_SELECTED_ELEMENT) ?: 0,
             compareNumbers = savedStateHandle.get<IntArray>(KEY_COMPARE_NUMBERS)?.toList() ?: emptyList(),
             formula = savedStateHandle[KEY_FORMULA] ?: "",
+            chemistryQuery = savedStateHandle[KEY_CHEMISTRY_QUERY] ?: "",
+            chemistryKind = chemistryKindFromStorage(savedStateHandle[KEY_CHEMISTRY_KIND]),
             themeMode = ThemeMode.fromStorage(savedStateHandle[KEY_THEME_MODE]),
             preferGrid = savedStateHandle.get<Boolean>(KEY_PREFER_GRID) ?: true,
             tableForm = PeriodicTableForm.fromStorage(savedStateHandle[KEY_TABLE_FORM]),
@@ -388,6 +484,9 @@ class AppViewModel(
                         PeriodicTablePreferences.MAX_ZOOM,
                     )
                     ?: PeriodicTablePreferences.DEFAULT_ZOOM,
+                lastUpdateCheckEpochMillis = preferences[PREF_LAST_UPDATE_CHECK_MS]
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L },
             )
         }
 
@@ -599,6 +698,7 @@ class AppViewModel(
             if (initialSelectedNumber in 1..118) loadNote(initialSelectedNumber)
             dataLoaded = true
             openPendingElementIfReady()
+            scheduleAutomaticUpdateCheck(preferences.lastUpdateCheckEpochMillis)
 
             val userDataRevision = userDataMutationRevision
             userDataLoadJob = viewModelScope.launch {
@@ -824,17 +924,36 @@ class AppViewModel(
         _state.value = _state.value.copy(query = value)
     }
 
+    fun setElementSearchField(value: ElementSearchField) {
+        savedStateHandle[KEY_ELEMENT_SEARCH_FIELD] = value.name
+        _state.value = _state.value.copy(elementSearchField = value)
+    }
+
     fun setCategory(category: ElementCategory?) {
         savedStateHandle[KEY_CATEGORY] = category?.name
         _state.value = _state.value.copy(category = category)
     }
 
+    fun setChemistryQuery(value: String) {
+        savedStateHandle[KEY_CHEMISTRY_QUERY] = value
+        _state.value = _state.value.copy(chemistryQuery = value)
+    }
+
+    fun setChemistryKind(kind: CompoundKind?) {
+        savedStateHandle[KEY_CHEMISTRY_KIND] = kind?.name
+        _state.value = _state.value.copy(chemistryKind = kind)
+    }
+
     fun openElement(
         element: Element,
-        origin: AppScreen = if (_state.value.screen == AppScreen.SAVED) {
-            AppScreen.SAVED
-        } else {
-            AppScreen.TABLE
+        origin: AppScreen = when (_state.value.screen) {
+            AppScreen.TABLE,
+            AppScreen.SEARCH,
+            AppScreen.LIST,
+            AppScreen.TOOLS,
+            AppScreen.SAVED,
+            -> _state.value.screen
+            else -> AppScreen.TABLE
         },
     ) {
         if (_state.value.userDataClearing) {
@@ -885,6 +1004,7 @@ class AppViewModel(
     fun openTable() {
         commitTableZoomIfNeeded()
         persistCurrentDraft()
+        clearToolOriginStack()
         savedStateHandle[KEY_PENDING_ELEMENT] = 0
         _state.update {
             it.copy(
@@ -898,6 +1018,31 @@ class AppViewModel(
         navigateTo(AppScreen.TABLE)
     }
 
+    fun openSearch() {
+        openScreen(AppScreen.SEARCH)
+    }
+
+    fun openElementList() {
+        openScreen(AppScreen.LIST)
+    }
+
+    fun openTools() {
+        openScreen(AppScreen.TOOLS)
+    }
+
+    fun navigateBack() {
+        val current = _state.value
+        if (current.screen == AppScreen.NOTES && current.noteSaving) return
+        when (screenBackAction(current.screen)) {
+            ScreenBackAction.TABLE -> openTable()
+            ScreenBackAction.DETAIL_ORIGIN -> openDetailOrigin()
+            ScreenBackAction.NOTE_EDITOR -> backToDetail()
+            ScreenBackAction.COMPARE_ORIGIN -> finishCompare()
+            ScreenBackAction.CALCULATOR_ORIGIN -> backFromCalculator()
+            ScreenBackAction.TOOL_ORIGIN -> backFromTool()
+        }
+    }
+
     fun flushNoteDraft() {
         persistCurrentDraft()
     }
@@ -905,6 +1050,12 @@ class AppViewModel(
     fun openScreen(screen: AppScreen) {
         if (screen != AppScreen.DETAIL && screen != AppScreen.NOTES) {
             commitTableZoomIfNeeded()
+            if (screen == AppScreen.SEARCH ||
+                screen == AppScreen.LIST ||
+                screen == AppScreen.TOOLS
+            ) {
+                clearToolOriginStack()
+            }
             if (screen == AppScreen.SAVED) {
                 openSaved()
                 return
@@ -1022,7 +1173,12 @@ class AppViewModel(
 
     fun openCompare() {
         val origin = when (_state.value.screen) {
-            AppScreen.DETAIL, AppScreen.SAVED -> _state.value.screen
+            AppScreen.DETAIL,
+            AppScreen.SAVED,
+            AppScreen.SEARCH,
+            AppScreen.LIST,
+            AppScreen.TOOLS,
+            -> _state.value.screen
             else -> _state.value.compareOrigin.takeUnless { it == AppScreen.COMPARE }
                 ?: AppScreen.TABLE
         }
@@ -1035,6 +1191,11 @@ class AppViewModel(
         if (_state.value.userDataClearing) {
             _state.update { it.copy(notice = "本机数据正在重置，请稍候。") }
             return
+        }
+        if (_state.value.screen != AppScreen.SAVED) {
+            setToolOriginStack(
+                pushToolOrigin(_state.value.toolOriginStack, _state.value.screen),
+            )
         }
         navigateTo(AppScreen.SAVED)
         refreshSaved()
@@ -1183,7 +1344,7 @@ class AppViewModel(
     }
 
     fun openChemistry() {
-        openScreen(AppScreen.CHEMISTRY)
+        openToolScreen(AppScreen.CHEMISTRY)
     }
 
     fun openIsotopes() {
@@ -1206,10 +1367,14 @@ class AppViewModel(
     }
 
     fun backFromTool() {
-        val origin = _state.value.toolOrigin
-        savedStateHandle[KEY_TOOL_ORIGIN] = AppScreen.TABLE.name
-        _state.update { it.copy(toolOrigin = AppScreen.TABLE) }
-        navigateTo(toolReturnTarget(origin, _state.value.selectedElement != null))
+        val pop = popToolOrigin(_state.value.toolOriginStack)
+        setToolOriginStack(pop.remaining)
+        navigateTo(
+            toolReturnTarget(
+                origin = pop.origin ?: AppScreen.TABLE,
+                hasSelectedElement = _state.value.selectedElement != null,
+            ),
+        )
     }
 
     fun openCalculatorForFormula(formula: String) {
@@ -1219,19 +1384,41 @@ class AppViewModel(
     }
 
     fun openAbout() {
-        openScreen(AppScreen.ABOUT)
+        openToolScreen(AppScreen.ABOUT)
+    }
+
+    fun openSettings() {
+        openToolScreen(AppScreen.SETTINGS)
     }
 
     private fun openToolScreen(screen: AppScreen) {
-        val origin = _state.value.screen.takeUnless {
-            it == AppScreen.ISOTOPES || it == AppScreen.REFERENCE_TABLES || it == AppScreen.REACTIONS
-        } ?: _state.value.toolOrigin
-        savedStateHandle[KEY_TOOL_ORIGIN] = origin.name
-        _state.update { it.copy(toolOrigin = origin) }
+        val current = _state.value
+        if (current.screen != screen) {
+            setToolOriginStack(pushToolOrigin(current.toolOriginStack, current.screen))
+        }
         openScreen(screen)
     }
 
     fun checkForUpdates() {
+        startUpdateCheck(automatic = false)
+    }
+
+    private fun scheduleAutomaticUpdateCheck(lastCheckEpochMillis: Long?) {
+        val now = System.currentTimeMillis()
+        if (lastCheckEpochMillis != null &&
+            now - lastCheckEpochMillis in 0 until AUTOMATIC_UPDATE_CHECK_INTERVAL_MS
+        ) {
+            return
+        }
+        viewModelScope.launch {
+            delay(1_200)
+            if (_state.value.update.pending == null && !_state.value.update.isBusy) {
+                startUpdateCheck(automatic = true)
+            }
+        }
+    }
+
+    private fun startUpdateCheck(automatic: Boolean) {
         if (_state.value.update.isBusy) return
         updateDownloadRequestId++
         updateDownloadJob?.cancel()
@@ -1263,6 +1450,12 @@ class AppViewModel(
                         availableUpdate = result
                         _state.update {
                             it.copy(
+                                notice = if (automatic) {
+                                    "发现新版本 ${result.manifest.versionName}，" +
+                                        "可在“设置 → 软件更新”下载。"
+                                } else {
+                                    it.notice
+                                },
                                 update = it.update.copy(
                                     phase = UpdatePhase.AVAILABLE,
                                     releaseTag = result.release.tagName,
@@ -1276,6 +1469,7 @@ class AppViewModel(
                                 ),
                             )
                         }
+                        recordAutomaticUpdateCheck()
                     }
                     is ReleaseLookupResult.UpToDate -> {
                         availableUpdate = null
@@ -1296,20 +1490,42 @@ class AppViewModel(
                                 ),
                             )
                         }
+                        recordAutomaticUpdateCheck()
                     }
                 }
             }.onFailure { error ->
                 if (error !is kotlinx.coroutines.CancellationException) {
-                    _state.update {
-                        it.copy(
-                            update = it.update.copy(
-                                phase = UpdatePhase.FAILED,
-                                message = error.message ?: "检查更新失败。",
-                            ),
-                        )
+                    if (!automatic) {
+                        _state.update {
+                            it.copy(
+                                update = it.update.copy(
+                                    phase = UpdatePhase.FAILED,
+                                    message = error.message ?: "检查更新失败。",
+                                ),
+                            )
+                        }
+                    } else {
+                        _state.update {
+                            it.copy(
+                                update = it.update.copy(
+                                    phase = UpdatePhase.IDLE,
+                                    message = "",
+                                ),
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private fun recordAutomaticUpdateCheck() {
+        val checkedAt = System.currentTimeMillis()
+        viewModelScope.launch {
+            userDataWrites.setPreference(
+                PREF_LAST_UPDATE_CHECK_MS,
+                checkedAt.toString(),
+            ).await()
         }
     }
 
@@ -1667,11 +1883,14 @@ class AppViewModel(
             _state.update { it.copy(notice = "笔记正在保存，请稍候。") }
             return
         }
-        if (current.selectedElementNumber != elementNumber) {
-            val target = current.elements.firstOrNull {
-                it.atomicNumber == elementNumber
-            } ?: return
+        val target = current.elements.firstOrNull {
+            it.atomicNumber == elementNumber
+        } ?: return
+        if (current.selectedElement?.atomicNumber != elementNumber) {
             openElement(target, origin = AppScreen.SAVED)
+        } else {
+            savedStateHandle[KEY_DETAIL_ORIGIN] = AppScreen.SAVED.name
+            _state.update { it.copy(detailOrigin = AppScreen.SAVED) }
         }
         openNoteEditor(requestedElementNumber = elementNumber)
     }
@@ -1994,7 +2213,14 @@ class AppViewModel(
 
     fun finishCompare() {
         val origin = _state.value.compareOrigin
-        if (origin in setOf(AppScreen.TABLE, AppScreen.SAVED, AppScreen.DETAIL) &&
+        if (origin in setOf(
+                AppScreen.TABLE,
+                AppScreen.SEARCH,
+                AppScreen.LIST,
+                AppScreen.TOOLS,
+                AppScreen.SAVED,
+                AppScreen.DETAIL,
+            ) &&
             origin != AppScreen.COMPARE
         ) {
             navigateTo(origin)
@@ -2514,6 +2740,35 @@ class AppViewModel(
         )
     }
 
+    private fun restoreToolOriginStack(handle: SavedStateHandle): List<AppScreen> {
+        val stored = handle.get<ArrayList<String>>(KEY_TOOL_ORIGIN_STACK)
+        if (stored != null) {
+            return stored.mapNotNull { value ->
+                runCatching { AppScreen.valueOf(value) }.getOrNull()
+            }
+            .takeLast(MAX_TOOL_ORIGIN_STACK_SIZE)
+        }
+        return listOfNotNull(
+            handle.get<String>(KEY_LEGACY_TOOL_ORIGIN)?.let { value ->
+                runCatching { AppScreen.valueOf(value) }.getOrNull()
+            },
+        )
+    }
+
+    private fun setToolOriginStack(stack: List<AppScreen>) {
+        val bounded = stack.takeLast(MAX_TOOL_ORIGIN_STACK_SIZE)
+        savedStateHandle[KEY_TOOL_ORIGIN_STACK] = ArrayList(bounded.map { it.name })
+        savedStateHandle.remove<String>(KEY_LEGACY_TOOL_ORIGIN)
+        _state.update { it.copy(toolOriginStack = bounded) }
+    }
+
+    private fun clearToolOriginStack() {
+        if (_state.value.toolOriginStack.isEmpty()) return
+        savedStateHandle[KEY_TOOL_ORIGIN_STACK] = ArrayList<String>()
+        savedStateHandle.remove<String>(KEY_LEGACY_TOOL_ORIGIN)
+        _state.update { it.copy(toolOriginStack = emptyList()) }
+    }
+
     private fun commitTableZoomIfNeeded() {
         val zoom = _state.value.tableZoom
         if (zoom == persistedTableZoom || tableZoomPersistJob?.isActive == true) return
@@ -2765,12 +3020,14 @@ class AppViewModel(
 
     private companion object {
         const val KEY_QUERY = "query"
+        const val KEY_ELEMENT_SEARCH_FIELD = "element_search_field"
         const val KEY_CATEGORY = "category"
         const val KEY_SCREEN = "screen"
         const val KEY_SELECTED_ELEMENT = "selected_element"
         const val KEY_DETAIL_ORIGIN = "detail_origin"
         const val KEY_COMPARE_ORIGIN = "compare_origin"
-        const val KEY_TOOL_ORIGIN = "tool_origin"
+        const val KEY_TOOL_ORIGIN_STACK = "tool_origin_stack"
+        const val KEY_LEGACY_TOOL_ORIGIN = "tool_origin"
         const val KEY_CALCULATOR_ORIGIN = "calculator_origin"
         const val KEY_COMPARE_NUMBERS = "compare_numbers"
         const val KEY_NOTE_DRAFT = "note_draft"
@@ -2779,6 +3036,8 @@ class AppViewModel(
         const val KEY_NOTE_LOAD_FAILED = "note_load_failed"
         const val KEY_PENDING_ELEMENT = "pending_element"
         const val KEY_FORMULA = "formula"
+        const val KEY_CHEMISTRY_QUERY = "chemistry_query"
+        const val KEY_CHEMISTRY_KIND = "chemistry_kind"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_PREFER_GRID = "prefer_grid"
         const val KEY_TABLE_FORM = "table_form"
@@ -2827,6 +3086,8 @@ class AppViewModel(
         const val PREF_LANTHANIDES_EXPANDED = "lanthanides_expanded"
         const val PREF_ACTINIDES_EXPANDED = "actinides_expanded"
         const val PREF_TABLE_ZOOM = "table_zoom"
+        const val PREF_LAST_UPDATE_CHECK_MS = "last_update_check_epoch_ms"
+        const val AUTOMATIC_UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1_000L
         const val NOTE_DRAFT_WRITE_DEBOUNCE_MS = 600L
         const val TABLE_ZOOM_WRITE_DEBOUNCE_MS = 350L
     }
@@ -2875,6 +3136,7 @@ private data class PreferencesSnapshot(
     val lanthanidesExpanded: Boolean?,
     val actinidesExpanded: Boolean?,
     val tableZoom: Float,
+    val lastUpdateCheckEpochMillis: Long?,
 )
 
 private data class UserDataSnapshot(

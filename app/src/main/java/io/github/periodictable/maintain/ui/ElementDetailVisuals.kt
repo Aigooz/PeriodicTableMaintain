@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,11 +44,12 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.periodictable.maintain.data.Element
 import io.github.periodictable.maintain.data.ElementImage
 import kotlinx.coroutines.Dispatchers
@@ -110,58 +111,141 @@ private fun ProceduralElementBackdrop(
             ),
         ),
     ) {
-        val center = Offset(size.width * 0.70f, size.height * 0.47f)
-        val base = size.minDimension
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    accent.copy(alpha = 0.34f),
-                    Color.Transparent,
+        drawRect(
+            brush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0f to Color.Transparent,
+                    0.42f to accent.copy(alpha = 0.22f),
+                    0.72f to Color.White.copy(alpha = 0.08f),
+                    1f to Color.Transparent,
                 ),
-                center = center,
-                radius = base * 0.62f,
+                start = Offset(0f, size.height * 0.18f),
+                end = Offset(size.width, size.height * 0.82f),
             ),
-            radius = base * 0.62f,
-            center = center,
         )
-        repeat(4) { index ->
-            val radius = base * (0.18f + index * 0.105f)
-            val orbitScale = 0.92f - index * 0.09f
-            drawCircle(
-                color = Color.White.copy(alpha = 0.11f + index * 0.018f),
-                radius = radius,
-                center = center,
-                style = Stroke(width = 1.1.dp.toPx()),
-            )
-            drawOval(
-                color = accent.copy(alpha = 0.22f + index * 0.025f),
-                topLeft = Offset(center.x - radius, center.y - radius * 0.42f),
-                size = Size(radius * 2f, radius * 0.84f * orbitScale),
-                style = Stroke(width = 1.dp.toPx()),
+        repeat(7) { index ->
+            val y = size.height * (0.12f + index * 0.135f)
+            drawLine(
+                color = if (index % 2 == 0) {
+                    accent.copy(alpha = 0.16f + index * 0.012f)
+                } else {
+                    Color.White.copy(alpha = 0.045f)
+                },
+                start = Offset(-size.width * 0.18f, y),
+                end = Offset(size.width * 1.16f, y - size.height * 0.28f),
+                strokeWidth = (8f + index * 2.5f).dp.toPx(),
+                cap = StrokeCap.Round,
             )
         }
-        repeat(16) { index ->
-            val angle = index * 0.91f
-            val radius = base * (0.18f + (index % 5) * 0.085f)
-            val point = center + Offset(
-                cos(angle) * radius,
-                sin(angle) * radius * 0.45f,
-            )
+        repeat(24) { index ->
+            val x = size.width * (0.08f + (index * 0.173f) % 0.9f)
+            val y = size.height * (0.08f + (index * 0.117f) % 0.84f)
             drawCircle(
-                color = accent.copy(alpha = 0.16f),
-                radius = 5.5.dp.toPx(),
-                center = point,
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.74f),
-                radius = 1.35.dp.toPx(),
-                center = point,
+                color = Color.White.copy(alpha = 0.12f + (index % 4) * 0.035f),
+                radius = (0.45f + index % 3 * 0.28f).dp.toPx(),
+                center = Offset(x, y),
             )
         }
-        drawCircle(
-            color = accent.copy(alpha = 0.95f),
-            radius = minOf(size.minDimension * 0.03f, 18.dp.toPx()),
-            center = center,
+    }
+}
+
+internal enum class ElectronVisualizationKind {
+    SUBSHELL_OCCUPANCY,
+}
+
+internal data class ElectronVisualizationSemantics(
+    val kind: ElectronVisualizationKind,
+    val description: String,
+)
+
+internal fun electronVisualizationSemantics(): ElectronVisualizationSemantics =
+    ElectronVisualizationSemantics(
+        kind = ElectronVisualizationKind.SUBSHELL_OCCUPANCY,
+        description = "电子亚层占据矩阵；只编码主量子层、亚层容量与自旋槽位，" +
+            "不绘制或暗示电子沿经典轨道运动。",
+    )
+
+internal enum class ElectronOccupancyIssue {
+    INVALID_ATOMIC_NUMBER,
+    SHELL_TOTAL_MISMATCH,
+    SUBSHELL_TOTAL_MISMATCH,
+    SHELL_CAPACITY_EXCEEDED,
+    SUBSHELL_CAPACITY_EXCEEDED,
+}
+
+internal data class ElectronOccupancyAudit(
+    val atomicNumber: Int,
+    val shellElectronCount: Int,
+    val subshellElectronCount: Int,
+    val issues: List<ElectronOccupancyIssue>,
+) {
+    val isConsistent: Boolean
+        get() = issues.isEmpty()
+}
+
+internal fun auditElectronOccupancy(
+    atomicNumber: Int,
+    shells: List<Int>,
+    subshells: List<OrbitalSubshell>,
+): ElectronOccupancyAudit {
+    val shellElectronCount = shells.sumOf { it }
+    val subshellElectronCount = subshells.sumOf { it.occupancy }
+    val issues = buildList {
+        if (atomicNumber !in 1..118) {
+            add(ElectronOccupancyIssue.INVALID_ATOMIC_NUMBER)
+        }
+        if (shells.isNotEmpty() && shellElectronCount != atomicNumber) {
+            add(ElectronOccupancyIssue.SHELL_TOTAL_MISMATCH)
+        }
+        if (subshells.isNotEmpty() && subshellElectronCount != atomicNumber) {
+            add(ElectronOccupancyIssue.SUBSHELL_TOTAL_MISMATCH)
+        }
+        if (shells.withIndex().any { (index, occupancy) ->
+                occupancy < 0 || occupancy > principalShellCapacity(index + 1)
+            }
+        ) {
+            add(ElectronOccupancyIssue.SHELL_CAPACITY_EXCEEDED)
+        }
+        if (subshells.any { it.occupancy !in 0..it.capacity }) {
+            add(ElectronOccupancyIssue.SUBSHELL_CAPACITY_EXCEEDED)
+        }
+    }
+    return ElectronOccupancyAudit(
+        atomicNumber = atomicNumber,
+        shellElectronCount = shellElectronCount,
+        subshellElectronCount = subshellElectronCount,
+        issues = issues,
+    )
+}
+
+internal data class ShellOccupancyRow(
+    val principalQuantumNumber: Int,
+    val label: String,
+    val subshells: List<OrbitalSubshell>,
+    val electronCount: Int,
+    val capacity: Int,
+    val reportedShellElectronCount: Int?,
+)
+
+internal fun electronShellOccupancyRows(
+    shells: List<Int>,
+    subshells: List<OrbitalSubshell>,
+): List<ShellOccupancyRow> {
+    val maxPrincipal = maxOf(
+        shells.size,
+        subshells.maxOfOrNull { it.principalQuantumNumber } ?: 0,
+    )
+    if (maxPrincipal <= 0) return emptyList()
+    val grouped = subshells.groupBy { it.principalQuantumNumber }
+    return (1..maxPrincipal).map { principal ->
+        val rowSubshells = grouped[principal].orEmpty()
+        ShellOccupancyRow(
+            principalQuantumNumber = principal,
+            label = principalShellLabel(principal),
+            subshells = rowSubshells,
+            electronCount = rowSubshells.sumOf { it.occupancy },
+            capacity = principalShellCapacity(principal),
+            reportedShellElectronCount = shells.getOrNull(principal - 1),
         )
     }
 }
@@ -173,155 +257,659 @@ internal fun ElectronShellDiagram(
     neutronCount: Int?,
     accent: Color,
     modifier: Modifier = Modifier,
+    electronConfiguration: String = "",
 ) {
-    val density = LocalDensity.current
-    val mediumText = MaterialTheme.typography.labelMedium
-    val shellLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val orbitSurface = MaterialTheme.colorScheme.surface
-    Box(
+    val configuration = remember(electronConfiguration, shells, atomicNumber) {
+        resolveOrbitalConfiguration(electronConfiguration, shells, atomicNumber)
+    }
+    val orbitalConfiguration = configuration.subshells
+    val shellRows = remember(shells, orbitalConfiguration) {
+        electronShellOccupancyRows(shells, orbitalConfiguration)
+    }
+    val audit = remember(shells, orbitalConfiguration, atomicNumber) {
+        auditElectronOccupancy(atomicNumber, shells, orbitalConfiguration)
+    }
+    val totalElectrons = audit.subshellElectronCount
+    val isFallback = configuration.source != OrbitalConfigurationSource.CONFIGURATION
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val fallbackText = when (configuration.source) {
+        OrbitalConfigurationSource.ELECTRON_SHELLS ->
+            "电子排布配置缺失或不一致；当前按各主壳层电子数生成回退估计。"
+        OrbitalConfigurationSource.AUFBAU ->
+            "电子排布配置缺失或不一致，且主壳层数据无法校验；当前为按原子序数生成的 Aufbau 回退估计。"
+        OrbitalConfigurationSource.UNAVAILABLE -> "没有可用于生成亚层占据的电子数据。"
+        OrbitalConfigurationSource.CONFIGURATION -> ""
+    }
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(if (shells.size >= 5) 1.2f else 1.5f)
             .semantics {
-                contentDescription =
-                    buildString {
-                        append("电子层图，质子数 $atomicNumber")
-                        if (neutronCount != null) append("，中子数约 $neutronCount")
-                        append("，电子层 ")
-                        append(shells.joinToString("、"))
+                contentDescription = buildString {
+                    append("电子亚层占据表，质子数 $atomicNumber，电子数 $totalElectrons。")
+                    append("图示不绘制经典轨道或电子运动轨迹。")
+                    if (neutronCount != null) append("中子数约 $neutronCount。")
+                    if (isFallback) append("当前包含回退估计。")
+                    if (!audit.isConsistent) append("电子总数一致性校验未通过。")
+                    orbitalConfiguration.forEach { subshell ->
+                        append(
+                            "${subshell.label} 占据 ${subshell.occupancy}/${subshell.capacity}，" +
+                                "${orbitalSpinText(subshell.occupancy, subshell.capacity)}；",
+                        )
                     }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val center = Offset(size.width * 0.5f, size.height * 0.51f)
-            val maxRadius = minOf(size.width * 0.43f, size.height * 0.42f)
-                .coerceAtLeast(1f)
-            val ringCount = shells.size.coerceAtLeast(1)
-            val innerRadius = minOf(42.dp.toPx(), maxRadius * 0.34f)
-            val nucleusRadius = minOf(18.dp.toPx(), innerRadius * 0.42f)
-            val nucleusGlowRadius = nucleusRadius * 1.75f
-
-            // The nucleus is deliberately painted first. Orbits and electrons then remain
-            // visible even for hydrogen, where the K shell is closest to the centre.
-            drawCircle(
-                color = accent.copy(alpha = 0.10f),
-                radius = nucleusGlowRadius,
-                center = center,
-            )
-            drawCircle(
-                color = accent.copy(alpha = 0.16f),
-                radius = nucleusGlowRadius * 0.78f,
-                center = center,
-            )
-            drawCircle(
-                color = accent,
-                radius = nucleusRadius,
-                center = center,
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.22f),
-                        Color.Transparent,
-                    ),
-                    center = center - Offset(nucleusRadius * 0.28f, nucleusRadius * 0.28f),
-                    radius = nucleusRadius,
-                ),
-                radius = nucleusRadius,
-                center = center,
-            )
-
-            for ((index, count) in shells.withIndex()) {
-                val radius = electronOrbitRadius(
-                    shellIndex = index,
-                    shellCount = ringCount,
-                    innerRadius = innerRadius,
-                    outerRadius = maxRadius,
-                )
-                val ringColor = electronShellColor(index)
-                val trackWidth = maxOf(1.dp.toPx(), size.minDimension * 0.005f)
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.09f),
-                    radius = radius,
-                    center = center,
-                    style = Stroke(width = trackWidth * 4.2f),
-                )
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.74f),
-                    radius = radius,
-                    center = center,
-                    style = Stroke(width = trackWidth),
-                )
-                val dots = count.coerceAtLeast(0)
-                val dotRadius = (size.minDimension * 0.0085f)
-                    .coerceIn(density.run { 2.dp.toPx() }, density.run { 4.dp.toPx() })
-                repeat(dots) { electronIndex ->
-                    val angleDegrees =
-                        -90.0 +
-                            electronIndex * 360.0 / dots +
-                            index * 11.0
-                    val electronPoint = orbitPoint(
-                        center = center,
-                        radius = radius,
-                        angleRadians = Math.toRadians(angleDegrees),
-                    )
-                    drawCircle(
-                        color = ringColor.copy(alpha = 0.18f),
-                        radius = dotRadius * 2.4f,
-                        center = electronPoint,
-                    )
-                    drawCircle(
-                        color = ringColor,
-                        radius = dotRadius,
-                        center = electronPoint,
-                    )
-                    drawCircle(
-                        color = orbitSurface.copy(alpha = 0.9f),
-                        radius = dotRadius * 0.4f,
-                        center = electronPoint,
-                    )
                 }
-            }
-        }
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 14.dp, top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            },
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "原子核 · Z=$atomicNumber",
-                color = shellLabelColor,
-                style = MaterialTheme.typography.labelSmall,
-            )
-            if (neutronCount != null) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "中子约 $neutronCount",
-                    color = shellLabelColor.copy(alpha = 0.76f),
+                    text = "电子占据矩阵",
+                    color = accent,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "行：K-Q 主层；列：s / p / d / f；数值为占据数 / 容量",
+                    color = onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "Z $atomicNumber · $totalElectrons e",
+                    color = accent,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (audit.isConsistent) "总数校验通过" else "总数校验异常",
+                    color = if (audit.isConsistent) {
+                        Color(0xFF63D6A1)
+                    } else {
+                        Color(0xFFE9A23B)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
         }
+        if (shellRows.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                shellRows.forEach { row ->
+                    val shellColor = electronShellColor(row.principalQuantumNumber - 1)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = row.label,
+                            color = shellColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = row.electronCount.toString(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .background(
+                                    shellColor.copy(alpha = 0.16f),
+                                    RoundedCornerShape(2.dp),
+                                ),
+                        ) {
+                            val fill = (row.electronCount.toFloat() / row.capacity)
+                                .coerceIn(0f, 1f)
+                            if (fill > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fill)
+                                        .height(4.dp)
+                                        .background(shellColor, RoundedCornerShape(2.dp)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (isFallback || !audit.isConsistent) {
+            val validationText = buildString {
+                if (isFallback) append(fallbackText)
+                if (!audit.isConsistent) {
+                    if (isNotEmpty()) append(" ")
+                    append(
+                        "校验：主壳层合计 ${audit.shellElectronCount}，亚层合计 " +
+                            "${audit.subshellElectronCount}，质子数 ${audit.atomicNumber}。",
+                    )
+                    audit.issues.forEach { issue ->
+                        append(" ${electronOccupancyIssueLabel(issue)}。")
+                    }
+                }
+            }
+            Text(
+                text = validationText,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Color(0xFFE9A23B).copy(alpha = 0.12f),
+                        RoundedCornerShape(5.dp),
+                    )
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                color = Color(0xFFB87412),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        if (shellRows.isEmpty()) {
+            Text(
+                text = "没有可核对的壳层或亚层占据数据。",
+                color = onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(accent.copy(alpha = 0.07f), RoundedCornerShape(5.dp))
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "壳层",
+                    modifier = Modifier.width(48.dp),
+                    color = onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                )
+                ORBITAL_LETTERS.forEach { orbital ->
+                    Text(
+                        text = orbital.toString(),
+                        modifier = Modifier.weight(1f),
+                        color = onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            shellRows.forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.width(48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = row.label,
+                            color = electronShellColor(row.principalQuantumNumber - 1),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "${row.electronCount} e",
+                            color = onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                        )
+                    }
+                    ORBITAL_LETTERS.forEach { orbital ->
+                        OrbitalOccupancyCell(
+                            subshell = row.subshells.firstOrNull { it.orbital == orbital },
+                            principal = row.principalQuantumNumber,
+                            orbital = orbital,
+                            accent = accent,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
         Text(
-            atomicNumber.toString(),
-            color = Color.White,
-            style = mediumText,
-            fontWeight = FontWeight.Bold,
+            text = if (configuration.source == OrbitalConfigurationSource.CONFIGURATION) {
+                "依据 ${electronConfiguration.trim()}；箭头只表示同一亚层内各轨道槽位的 Hund 自旋排布，" +
+                    "不表示空间轨道形状或电子运行轨迹。"
+            } else {
+                "当前显示回退估计，不作为权威电子排布；未绘制经典轨道或电子运动轨迹。"
+            },
+            color = onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
         )
     }
 }
 
-internal fun electronOrbitRadius(
-    shellIndex: Int,
-    shellCount: Int,
-    innerRadius: Float,
-    outerRadius: Float,
-): Float {
-    if (shellCount <= 1) return outerRadius * 0.82f
-    val safeIndex = shellIndex.coerceIn(0, shellCount - 1)
-    return innerRadius + (outerRadius - innerRadius) * safeIndex / (shellCount - 1)
+private fun electronOccupancyIssueLabel(issue: ElectronOccupancyIssue): String = when (issue) {
+    ElectronOccupancyIssue.INVALID_ATOMIC_NUMBER -> "原子序数超出 1-118"
+    ElectronOccupancyIssue.SHELL_TOTAL_MISMATCH -> "主壳层电子合计不等于质子数"
+    ElectronOccupancyIssue.SUBSHELL_TOTAL_MISMATCH -> "亚层电子合计不等于质子数"
+    ElectronOccupancyIssue.SHELL_CAPACITY_EXCEEDED -> "主壳层电子数超过该层容量"
+    ElectronOccupancyIssue.SUBSHELL_CAPACITY_EXCEEDED -> "亚层占据数超过容量"
 }
+
+@Composable
+private fun OrbitalOccupancyCell(
+    subshell: OrbitalSubshell?,
+    principal: Int,
+    orbital: Char,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val background = if (subshell == null) {
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.48f)
+    } else {
+        accent.copy(alpha = 0.10f)
+    }
+    Box(
+        modifier = modifier
+            .padding(horizontal = 2.dp)
+            .height(54.dp)
+            .background(background, RoundedCornerShape(4.dp))
+            .border(
+                width = 1.dp,
+                color = if (subshell == null) {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+                } else {
+                    accent.copy(alpha = 0.24f)
+                },
+                shape = RoundedCornerShape(4.dp),
+            )
+            .padding(horizontal = 3.dp, vertical = 4.dp)
+            .semantics {
+                contentDescription = if (subshell == null) {
+                    "${principal}$orbital 亚层无占据电子"
+                } else {
+                    "${subshell.label} 亚层，${subshell.occupancy} 个电子，容量 " +
+                        "${subshell.capacity}，自旋槽位 " +
+                        orbitalSpinText(subshell.occupancy, subshell.capacity)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "$principal$orbital",
+                color = if (subshell == null) onSurfaceVariant.copy(alpha = 0.52f) else onSurface,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            if (subshell == null) {
+                Text(
+                    text = "—",
+                    color = onSurfaceVariant.copy(alpha = 0.46f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    text = "${subshell.occupancy}/${subshell.capacity}",
+                    color = accent,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+                Text(
+                    text = orbitalSpinText(subshell.occupancy, subshell.capacity),
+                    color = onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+internal data class OrbitalSubshell(
+    val principalQuantumNumber: Int,
+    val orbital: Char,
+    val occupancy: Int,
+    val capacity: Int,
+) {
+    val label: String
+        get() = "$principalQuantumNumber${orbital.lowercaseChar()}"
+}
+
+internal enum class OrbitalConfigurationIssue {
+    INVALID_ATOMIC_NUMBER,
+    MISSING_CONFIGURATION,
+    UNKNOWN_NOBLE_GAS_CORE,
+    MALFORMED_CONFIGURATION,
+    DUPLICATE_SUBSHELL,
+    OVER_CAPACITY,
+    ELECTRON_COUNT_MISMATCH,
+}
+
+internal enum class OrbitalConfigurationSource {
+    CONFIGURATION,
+    ELECTRON_SHELLS,
+    AUFBAU,
+    UNAVAILABLE,
+}
+
+internal data class OrbitalConfigurationParseResult(
+    val subshells: List<OrbitalSubshell>,
+    val expectedElectronCount: Int,
+    val parsedElectronCount: Int,
+    val issue: OrbitalConfigurationIssue?,
+) {
+    val isValid: Boolean
+        get() = issue == null
+}
+
+internal data class OrbitalConfigurationResolution(
+    val subshells: List<OrbitalSubshell>,
+    val source: OrbitalConfigurationSource,
+    val expectedElectronCount: Int,
+    val parsedElectronCount: Int,
+    val issue: OrbitalConfigurationIssue?,
+)
+
+internal fun parseOrbitalConfiguration(
+    configuration: String,
+    atomicNumber: Int,
+): OrbitalConfigurationParseResult {
+    if (atomicNumber !in 1..118) {
+        return OrbitalConfigurationParseResult(
+            subshells = emptyList(),
+            expectedElectronCount = atomicNumber,
+            parsedElectronCount = 0,
+            issue = OrbitalConfigurationIssue.INVALID_ATOMIC_NUMBER,
+        )
+    }
+    val compact = configuration.substringBefore('(').trim()
+    if (compact.isBlank()) {
+        return OrbitalConfigurationParseResult(
+            subshells = emptyList(),
+            expectedElectronCount = atomicNumber,
+            parsedElectronCount = 0,
+            issue = OrbitalConfigurationIssue.MISSING_CONFIGURATION,
+        )
+    }
+    val expanded = expandNobleGasCore(compact)
+        ?: return OrbitalConfigurationParseResult(
+            subshells = emptyList(),
+            expectedElectronCount = atomicNumber,
+            parsedElectronCount = 0,
+            issue = OrbitalConfigurationIssue.UNKNOWN_NOBLE_GAS_CORE,
+        )
+    val tokens = expanded.trim().split(WHITESPACE).filter { it.isNotBlank() }
+    if (tokens.isEmpty()) {
+        return OrbitalConfigurationParseResult(
+            subshells = emptyList(),
+            expectedElectronCount = atomicNumber,
+            parsedElectronCount = 0,
+            issue = OrbitalConfigurationIssue.MALFORMED_CONFIGURATION,
+        )
+    }
+    val merged = linkedMapOf<Pair<Int, Char>, OrbitalSubshell>()
+    tokens.forEach { token ->
+        val match = ORBITAL_TOKEN.matchEntire(token)
+        if (match == null) {
+            return OrbitalConfigurationParseResult(
+                subshells = sortedSubshells(merged.values),
+                expectedElectronCount = atomicNumber,
+                parsedElectronCount = merged.values.sumOf { it.occupancy },
+                issue = OrbitalConfigurationIssue.MALFORMED_CONFIGURATION,
+            )
+        }
+        val principal = match.groupValues[1].toIntOrNull()
+        if (principal == null) {
+            return OrbitalConfigurationParseResult(
+                subshells = sortedSubshells(merged.values),
+                expectedElectronCount = atomicNumber,
+                parsedElectronCount = merged.values.sumOf { it.occupancy },
+                issue = OrbitalConfigurationIssue.MALFORMED_CONFIGURATION,
+            )
+        }
+        val orbital = match.groupValues[2].lowercase().first()
+        val capacity = orbitalCapacity(orbital)
+        val electrons = match.groupValues[3].toIntOrNull()
+        if (capacity <= 0 || electrons == null || electrons <= 0) {
+            return OrbitalConfigurationParseResult(
+                subshells = sortedSubshells(merged.values),
+                expectedElectronCount = atomicNumber,
+                parsedElectronCount = merged.values.sumOf { it.occupancy },
+                issue = OrbitalConfigurationIssue.MALFORMED_CONFIGURATION,
+            )
+        }
+        if (electrons > capacity) {
+            return OrbitalConfigurationParseResult(
+                subshells = sortedSubshells(merged.values),
+                expectedElectronCount = atomicNumber,
+                parsedElectronCount = merged.values.sumOf { it.occupancy },
+                issue = OrbitalConfigurationIssue.OVER_CAPACITY,
+            )
+        }
+        val key = principal to orbital
+        if (merged.containsKey(key)) {
+            return OrbitalConfigurationParseResult(
+                subshells = sortedSubshells(merged.values),
+                expectedElectronCount = atomicNumber,
+                parsedElectronCount = merged.values.sumOf { it.occupancy },
+                issue = OrbitalConfigurationIssue.DUPLICATE_SUBSHELL,
+            )
+        }
+        merged[key] = OrbitalSubshell(
+            principalQuantumNumber = principal,
+            orbital = orbital,
+            occupancy = electrons,
+            capacity = capacity,
+        )
+    }
+    val subshells = sortedSubshells(merged.values)
+    val parsedElectronCount = subshells.sumOf { it.occupancy }
+    return OrbitalConfigurationParseResult(
+        subshells = subshells,
+        expectedElectronCount = atomicNumber,
+        parsedElectronCount = parsedElectronCount,
+        issue = if (parsedElectronCount == atomicNumber) {
+            null
+        } else {
+            OrbitalConfigurationIssue.ELECTRON_COUNT_MISMATCH
+        },
+    )
+}
+
+internal fun resolveOrbitalConfiguration(
+    configuration: String,
+    shells: List<Int>,
+    atomicNumber: Int,
+): OrbitalConfigurationResolution {
+    val parsed = parseOrbitalConfiguration(configuration, atomicNumber)
+    if (parsed.isValid) {
+        return OrbitalConfigurationResolution(
+            subshells = parsed.subshells,
+            source = OrbitalConfigurationSource.CONFIGURATION,
+            expectedElectronCount = parsed.expectedElectronCount,
+            parsedElectronCount = parsed.parsedElectronCount,
+            issue = null,
+        )
+    }
+    val canUseShells = canInferOrbitalConfigurationFromShells(shells, atomicNumber)
+    val fallback = inferOrbitalConfiguration(shells, atomicNumber)
+    val source = when {
+        fallback.isEmpty() -> OrbitalConfigurationSource.UNAVAILABLE
+        canUseShells -> OrbitalConfigurationSource.ELECTRON_SHELLS
+        else -> OrbitalConfigurationSource.AUFBAU
+    }
+    return OrbitalConfigurationResolution(
+        subshells = fallback,
+        source = source,
+        expectedElectronCount = parsed.expectedElectronCount,
+        parsedElectronCount = parsed.parsedElectronCount,
+        issue = parsed.issue,
+    )
+}
+
+internal fun canInferOrbitalConfigurationFromShells(
+    shells: List<Int>,
+    atomicNumber: Int,
+): Boolean {
+    if (atomicNumber !in 1..118 || shells.isEmpty() || shells.size > 7) return false
+    if (shells.any { it < 0 } || shells.sumOf { it } != atomicNumber) return false
+    return shells.withIndex().all { (index, electronCount) ->
+        electronCount <= principalShellCapacity(index + 1)
+    }
+}
+
+internal fun inferOrbitalConfiguration(
+    shells: List<Int>,
+    atomicNumber: Int,
+): List<OrbitalSubshell> {
+    if (canInferOrbitalConfigurationFromShells(shells, atomicNumber)) {
+        return buildList {
+            shells.forEachIndexed { shellIndex, rawElectronCount ->
+                var remaining = rawElectronCount.coerceAtLeast(0)
+                val principal = shellIndex + 1
+                ORBITAL_LETTERS.forEach { orbital ->
+                    if (remaining <= 0) return@forEach
+                    val capacity = orbitalCapacity(orbital)
+                    val occupancy = minOf(remaining, capacity)
+                    add(
+                        OrbitalSubshell(
+                            principalQuantumNumber = principal,
+                            orbital = orbital,
+                            occupancy = occupancy,
+                            capacity = capacity,
+                        ),
+                    )
+                    remaining -= occupancy
+                }
+            }
+        }.let(::sortedSubshells)
+    }
+    var remaining = atomicNumber.coerceAtLeast(0)
+    val result = mutableListOf<OrbitalSubshell>()
+    for (label in AUFBAU_SUBSHELL_LABELS) {
+        if (remaining <= 0) break
+        val principal = label.first().digitToInt()
+        val orbital = label.last().lowercaseChar()
+        val capacity = orbitalCapacity(orbital)
+        val occupancy = minOf(remaining, capacity)
+        if (occupancy > 0) {
+            result += OrbitalSubshell(
+                principalQuantumNumber = principal,
+                orbital = orbital,
+                occupancy = occupancy,
+                capacity = capacity,
+            )
+        }
+        remaining -= occupancy
+    }
+    return sortedSubshells(result)
+}
+
+internal fun orbitalCapacity(orbital: Char): Int = when (orbital.lowercaseChar()) {
+    's' -> 2
+    'p' -> 6
+    'd' -> 10
+    'f' -> 14
+    'g' -> 18
+    else -> 0
+}
+
+internal fun orbitalSlotOccupancies(occupancy: Int, capacity: Int): List<Int> {
+    val orbitalCount = capacity.coerceAtLeast(0) / 2
+    if (orbitalCount == 0) return emptyList()
+    val electrons = occupancy.coerceIn(0, capacity)
+    val singlyOccupied = minOf(electrons, orbitalCount)
+    val paired = electrons - singlyOccupied
+    return List(orbitalCount) { index ->
+        when {
+            index < paired -> 2
+            index < singlyOccupied -> 1
+            else -> 0
+        }
+    }
+}
+
+internal fun orbitalSpinText(occupancy: Int, capacity: Int): String =
+    orbitalSlotOccupancies(occupancy, capacity)
+        .joinToString(separator = "") { slot ->
+            when (slot) {
+                2 -> "↑↓"
+                1 -> "↑"
+                else -> "·"
+            }
+        }
+
+private fun sortedSubshells(subshells: Collection<OrbitalSubshell>): List<OrbitalSubshell> =
+    subshells.sortedWith(
+        compareBy<OrbitalSubshell> { it.principalQuantumNumber }
+            .thenBy { orbitalOrder(it.orbital) },
+    )
+
+private fun principalShellCapacity(principal: Int): Int = when (principal) {
+    1 -> 2
+    2 -> 8
+    3 -> 18
+    else -> 32
+}
+
+private fun expandNobleGasCore(configuration: String): String? {
+    if (!configuration.startsWith('[')) return configuration
+    val closeIndex = configuration.indexOf(']')
+    if (closeIndex <= 1) return null
+    val coreSymbol = configuration.substring(1, closeIndex)
+    val core = NOBLE_GAS_ORBITAL_CONFIGURATIONS.entries
+        .firstOrNull { (symbol, _) -> symbol.equals(coreSymbol, ignoreCase = true) }
+        ?.value
+        ?: return null
+    val remainder = configuration.substring(closeIndex + 1).trim()
+    return "$core $remainder".trim()
+}
+
+private fun principalShellLabel(principal: Int): String = when (principal) {
+    1 -> "K"
+    2 -> "L"
+    3 -> "M"
+    4 -> "N"
+    5 -> "O"
+    6 -> "P"
+    7 -> "Q"
+    else -> principal.toString()
+}
+
+private fun orbitalOrder(orbital: Char): Int = when (orbital.lowercaseChar()) {
+    's' -> 0
+    'p' -> 1
+    'd' -> 2
+    'f' -> 3
+    'g' -> 4
+    else -> 5
+}
+
+private val ORBITAL_TOKEN = Regex("""([1-9])([spdfg])(\d{1,2})""", RegexOption.IGNORE_CASE)
+private val WHITESPACE = Regex("""\s+""")
+private val ORBITAL_LETTERS = listOf('s', 'p', 'd', 'f')
+private val AUFBAU_SUBSHELL_LABELS = listOf(
+    "1s", "2s", "2p", "3s", "3p", "4s", "3d", "4p",
+    "5s", "4d", "5p", "6s", "4f", "5d", "6p",
+    "7s", "5f", "6d", "7p",
+)
+private val NOBLE_GAS_ORBITAL_CONFIGURATIONS = mapOf(
+    "He" to "1s2",
+    "Ne" to "1s2 2s2 2p6",
+    "Ar" to "1s2 2s2 2p6 3s2 3p6",
+    "Kr" to "1s2 2s2 2p6 3s2 3p6 4s2 3d10 4p6",
+    "Xe" to "1s2 2s2 2p6 3s2 3p6 4s2 3d10 4p6 5s2 4d10 5p6",
+    "Rn" to "1s2 2s2 2p6 3s2 3p6 4s2 3d10 4p6 5s2 4d10 5p6 " +
+        "6s2 4f14 5d10 6p6",
+)
 
 internal fun electronShellColor(index: Int): Color = ELECTRON_SHELL_COLORS[
     Math.floorMod(index, ELECTRON_SHELL_COLORS.size)
@@ -336,12 +924,6 @@ private val ELECTRON_SHELL_COLORS = listOf(
     Color(0xFF4CC9F0),
     Color(0xFFB69CFF),
 )
-
-internal fun orbitPoint(center: Offset, radius: Float, angleRadians: Double): Offset =
-    Offset(
-        x = center.x + cos(angleRadians).toFloat() * radius,
-        y = center.y + sin(angleRadians).toFloat() * radius,
-    )
 
 @Composable
 internal fun PhaseVisual(
@@ -427,6 +1009,29 @@ internal fun PhaseVisual(
     }
 }
 
+internal enum class CrystalProjectionMode {
+    ATOMIC_MOTIF,
+    AXIS_ONLY,
+    UNSUPPORTED,
+}
+
+internal fun crystalProjectionMode(
+    kind: CrystalKind,
+    motif: LatticeMotif,
+): CrystalProjectionMode = when {
+    kind == CrystalKind.UNKNOWN || motif == LatticeMotif.GENERIC ->
+        CrystalProjectionMode.UNSUPPORTED
+    motif == LatticeMotif.CUBIC_LATTICE ||
+        motif == LatticeMotif.GENERIC_TETRAGONAL ||
+        motif == LatticeMotif.GENERIC_ORTHORHOMBIC ||
+        motif == LatticeMotif.GENERIC_TRIGONAL ||
+        motif == LatticeMotif.GENERIC_MONOCLINIC ||
+        motif == LatticeMotif.GENERIC_TRICLINIC ||
+        motif == LatticeMotif.HEXAGONAL_LATTICE ->
+        CrystalProjectionMode.AXIS_ONLY
+    else -> CrystalProjectionMode.ATOMIC_MOTIF
+}
+
 @Composable
 internal fun CrystalCellDiagram(
     crystalSystem: String,
@@ -435,9 +1040,16 @@ internal fun CrystalCellDiagram(
     standardState: String = "",
     modifier: Modifier = Modifier,
 ) {
-    val kind = crystalKind(crystalSystem)
+    val declaredKind = crystalKind(crystalSystem)
+    val structureMotif = latticeMotif(structureType)
+    val kind = if (declaredKind == CrystalKind.UNKNOWN) {
+        crystalKindForMotif(structureMotif)
+    } else {
+        declaredKind
+    }
     val motif = preferredLatticeMotif(kind, structureType)
-    val drawable = kind != CrystalKind.UNKNOWN && motif != LatticeMotif.GENERIC
+    val projectionMode = crystalProjectionMode(kind, motif)
+    val drawable = projectionMode != CrystalProjectionMode.UNSUPPORTED
     val nonSolidStandardState = phaseKind(standardState) == PhaseKind.GAS ||
         phaseKind(standardState) == PhaseKind.LIQUID
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -451,7 +1063,7 @@ internal fun CrystalCellDiagram(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(1.65f)
+            .heightIn(min = 240.dp, max = 320.dp)
             .background(
                 brush = Brush.verticalGradient(
                     listOf(
@@ -464,17 +1076,32 @@ internal fun CrystalCellDiagram(
             .border(1.dp, accent.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
             .semantics {
                 contentDescription = when {
-                    !drawable -> "晶胞结构数据未指定"
+                    !drawable -> "暂无可用晶系或结构原型，未绘制虚构晶胞"
                     referencePhase ->
-                        "${systemLabel}${structureLabel}晶胞示意，参考相，不代表唯一标准状态结构"
-                    else -> "${systemLabel}${structureLabel}晶胞示意"
+                        "${systemLabel}${structureLabel}，参考相，不代表唯一标准状态结构"
+                    projectionMode == CrystalProjectionMode.AXIS_ONLY ->
+                        "${systemLabel}${structureLabel}，仅显示晶胞轴与顶点，不补绘原子位置"
+                    else -> "${systemLabel}${structureLabel}，理想化原子原型示意"
                 }
             },
     ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            accent.copy(alpha = 0.09f),
+                            Color.Transparent,
+                            MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.18f),
+                        ),
+                    ),
+                ),
+        )
         Canvas(
             Modifier
                 .fillMaxSize()
-                .padding(start = 18.dp, top = 58.dp, end = 18.dp, bottom = 44.dp),
+                .padding(start = 18.dp, top = 78.dp, end = 18.dp, bottom = 52.dp),
         ) {
             if (!drawable) {
                 return@Canvas
@@ -491,91 +1118,35 @@ internal fun CrystalCellDiagram(
                 drawGraphiteCell(accent, onSurface, glow)
                 return@Canvas
             }
+            if (motif == LatticeMotif.GENERIC_TRIGONAL) {
+                drawHexagonalLatticeCell(accent)
+                return@Canvas
+            }
+            if (motif in GENERIC_PARALLELEPIPED_MOTIFS) {
+                drawGenericCell(motif, accent)
+                return@Canvas
+            }
             if (motif == LatticeMotif.RHOMBOHEDRAL) {
                 drawRhombohedralCell(accent, onSurface, glow, drawAtoms = true)
                 return@Canvas
             }
-            if (motif == LatticeMotif.GENERIC_TRIGONAL) {
-                drawRhombohedralCell(accent, onSurface, glow, drawAtoms = false)
-                return@Canvas
-            }
-            if (motif == LatticeMotif.GENERIC_TETRAGONAL) {
-                drawGenericCell(
-                    accent = accent,
-                    xRatio = 0.34f,
-                    yRatio = 0.60f,
-                    zRatio = 0.25f,
-                    skewRatio = 0.00f,
-                )
-                return@Canvas
-            }
-            if (motif == LatticeMotif.GENERIC_ORTHORHOMBIC) {
-                drawGenericCell(
-                    accent = accent,
-                    xRatio = 0.44f,
-                    yRatio = 0.56f,
-                    zRatio = 0.20f,
-                    skewRatio = 0.00f,
-                )
-                return@Canvas
-            }
-            if (motif == LatticeMotif.GENERIC_MONOCLINIC) {
-                drawGenericCell(
-                    accent = accent,
-                    xRatio = 0.40f,
-                    yRatio = 0.56f,
-                    zRatio = 0.25f,
-                    skewRatio = 0.18f,
-                )
-                return@Canvas
-            }
-            if (motif == LatticeMotif.GENERIC_TRICLINIC) {
-                drawGenericCell(
-                    accent = accent,
-                    xRatio = 0.39f,
-                    yRatio = 0.56f,
-                    zRatio = 0.25f,
-                    skewRatio = 0.24f,
-                )
-                return@Canvas
-            }
-            val origin = Offset(size.width * 0.12f, size.height * 0.78f)
-            val xAxis = Offset(size.width * 0.38f, 0f)
-            val yAxis = Offset(
-                0f,
-                when (motif) {
-                    LatticeMotif.BODY_CENTERED_TETRAGONAL -> -size.height * 0.62f
-                    else -> -size.height * 0.52f
-                },
+            val atomRadius = 4.2.dp.toPx()
+            val projectedCell = projectedCellGeometry(
+                motif = motif,
+                canvasWidth = size.width,
+                canvasHeight = size.height,
+                padding = 12.dp.toPx() + atomRadius,
             )
-            val zAxis = Offset(size.width * 0.26f, -size.height * 0.18f)
-            val heightScale = when (motif) {
-                LatticeMotif.BODY_CENTERED_TETRAGONAL -> 1.12f
-                else -> 1f
-            }
-            fun cubePoint(x: Float, y: Float, z: Float): Offset = Offset(
-                origin.x + xAxis.x * x + yAxis.x * y + zAxis.x * z,
-                origin.y + xAxis.y * x + yAxis.y * y + zAxis.y * z,
-            ).let { point ->
-                if (motif == LatticeMotif.BODY_CENTERED_TETRAGONAL) {
-                    Offset(
-                        point.x,
-                        origin.y + (point.y - origin.y) * heightScale,
-                    )
-                } else {
-                    point
-                }
-            }
-
-            val a = cubePoint(0f, 1f, 0f)
-            val b = cubePoint(1f, 1f, 0f)
-            val c = cubePoint(0f, 1f, 1f)
-            val d = cubePoint(1f, 1f, 1f)
-            val e = cubePoint(0f, 0f, 0f)
-            val f = cubePoint(1f, 0f, 0f)
-            val g = cubePoint(0f, 0f, 1f)
-            val h = cubePoint(1f, 0f, 1f)
-            val points = listOf(a, b, c, d, e, f, g, h)
+            if (projectedCell.vertices.size != 8) return@Canvas
+            val points = projectedCell.vertices
+            val a = points[0]
+            val b = points[1]
+            val c = points[2]
+            val d = points[3]
+            val e = points[4]
+            val f = points[5]
+            val g = points[6]
+            val h = points[7]
             val front = Path().apply {
                 moveTo(a.x, a.y)
                 lineTo(b.x, b.y)
@@ -592,31 +1163,24 @@ internal fun CrystalCellDiagram(
             }
             drawPath(front, accent.copy(alpha = 0.045f))
             drawPath(top, accent.copy(alpha = 0.085f))
-            val edges = listOf(
-                a to b, a to c, a to e,
-                b to d, b to f,
-                c to d, c to g,
-                d to h,
-                e to f, e to g,
-                f to h,
-                g to h,
-            )
-            edges.forEach { (start, end) ->
+            CRYSTAL_CELL_EDGES.forEach { (startIndex, endIndex) ->
                 drawLine(
                     color = accent.copy(alpha = 0.78f),
-                    start = start,
-                    end = end,
+                    start = points[startIndex],
+                    end = points[endIndex],
                     strokeWidth = 1.4.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
             }
-            if (motif == LatticeMotif.CUBIC_LATTICE) {
+            if (projectionMode == CrystalProjectionMode.AXIS_ONLY) {
                 return@Canvas
             }
 
             val sites = cubicLatticeSites(motif)
             if (motif == LatticeMotif.DIAMOND) {
-                val projected = sites.map { site -> cubePoint(site.x, site.y, site.z) }
+                val projected = sites.map { site ->
+                    projectedCell.pointAt(site.x, site.y, site.z)
+                }
                 diamondTetrahedralBondIndices(sites).forEach { (startIndex, endIndex) ->
                     drawLine(
                         color = accent.copy(alpha = 0.34f),
@@ -629,7 +1193,7 @@ internal fun CrystalCellDiagram(
             }
             sites
                 .mapIndexed { index, site ->
-                    val point = cubePoint(site.x, site.y, site.z)
+                    val point = projectedCell.pointAt(site.x, site.y, site.z)
                     index to (site to point)
                 }
                 .sortedBy { (_, pair) -> pair.second.y }
@@ -638,7 +1202,7 @@ internal fun CrystalCellDiagram(
                     val radius = when (site.role) {
                         LatticeSiteRole.CORNER -> 3.6.dp.toPx()
                         LatticeSiteRole.FACE -> 4.dp.toPx()
-                        LatticeSiteRole.INTERIOR -> 4.2.dp.toPx()
+                        LatticeSiteRole.INTERIOR -> atomRadius
                     }
                     drawCellAtom(
                         center = point,
@@ -654,92 +1218,71 @@ internal fun CrystalCellDiagram(
         }
         Row(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            when {
-                !drawable -> Unit
-                kind == CrystalKind.CUBIC -> {
-                    CrystalAxisLabel("a")
-                    CrystalAxisLabel("b")
-                    CrystalAxisLabel("c")
-                }
-                kind == CrystalKind.TETRAGONAL -> {
-                    CrystalAxisLabel("a")
-                    CrystalAxisLabel("a")
-                    CrystalAxisLabel("c")
-                }
-                kind == CrystalKind.HEXAGONAL -> {
-                    CrystalAxisLabel("a₁")
-                    CrystalAxisLabel("a₂")
-                    CrystalAxisLabel("c")
-                    CrystalAxisLabel("γ = 120°")
-                }
-                kind == CrystalKind.TRIGONAL -> {
-                    CrystalAxisLabel("a")
-                    CrystalAxisLabel("α = β = γ")
-                }
-                kind == CrystalKind.ORTHORHOMBIC -> {
-                    CrystalAxisLabel("a")
-                    CrystalAxisLabel("b")
-                    CrystalAxisLabel("c")
-                }
-                kind == CrystalKind.MONOCLINIC ||
-                    kind == CrystalKind.TRICLINIC -> {
-                    CrystalAxisLabel("a")
-                    CrystalAxisLabel("b")
-                    CrystalAxisLabel("c")
-                    CrystalAxisLabel("α/β/γ")
-                }
-            }
-        }
-        Column(
-            modifier = Modifier
                 .align(Alignment.TopStart)
+                .fillMaxWidth()
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Text(
-                text = structureLabel,
-                color = if (drawable) accent else onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            if (drawable) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
                 Text(
-                    text = systemLabel,
-                    color = onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = structureLabel,
+                    color = if (drawable) accent else onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            }
-        }
-        if (referencePhase) {
-            Text(
-                text = when {
-                    nonSolidStandardState -> "低温参考相 · 非标准态"
-                    else -> "参考相 · 理想化示意"
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 36.dp, end = 10.dp)
-                    .background(
-                        color = Color(0xFFE9A23B).copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(4.dp),
+                if (drawable) {
+                    Text(
+                        text = systemLabel,
+                        color = onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
                     )
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                color = onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
-            )
-        } else if (drawable) {
-            Text(
-                text = translateChemistryText(standardState),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 36.dp, end = 10.dp),
-                color = onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
-            )
+                    Text(
+                        text = when (projectionMode) {
+                            CrystalProjectionMode.ATOMIC_MOTIF -> "原子原型 · 理想化投影"
+                            CrystalProjectionMode.AXIS_ONLY -> "仅轴 / 顶点 · 未补绘原子"
+                            CrystalProjectionMode.UNSUPPORTED -> ""
+                        },
+                        color = if (projectionMode == CrystalProjectionMode.AXIS_ONLY) {
+                            Color(0xFFE9A23B)
+                        } else {
+                            accent
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            if (drawable) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = crystalAxisLegend(kind, motif),
+                        color = onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.End,
+                    )
+                    Text(
+                        text = when {
+                            referencePhase && nonSolidStandardState ->
+                                "低温参考相 · 非标准态"
+                            referencePhase -> "参考相 · 理想化示意"
+                            else -> translateChemistryText(standardState)
+                        },
+                        color = if (referencePhase) {
+                            Color(0xFFE9A23B)
+                        } else {
+                            onSurfaceVariant
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
         }
         if (drawable) {
             LatticeLegend(motif, accent)
@@ -747,9 +1290,10 @@ internal fun CrystalCellDiagram(
                 text = latticeCaption(motif),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
+                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 color = onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center,
             )
         } else {
             Box(
@@ -763,9 +1307,10 @@ internal fun CrystalCellDiagram(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = "暂无可用晶系数据",
+                    text = "暂无可用晶系或结构原型\n未绘制虚构晶胞",
                     color = onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -778,12 +1323,20 @@ private fun BoxScope.LatticeLegend(
     accent: Color,
 ) {
     val labels = when (motif) {
-        LatticeMotif.SIMPLE_CUBIC,
-        LatticeMotif.BODY_CENTERED,
-        LatticeMotif.BODY_CENTERED_TETRAGONAL,
-        LatticeMotif.FACE_CENTERED,
-        LatticeMotif.RHOMBOHEDRAL,
-        -> listOf("晶胞格点" to accent)
+        LatticeMotif.SIMPLE_CUBIC -> listOf("角点" to accent)
+        LatticeMotif.BODY_CENTERED -> listOf(
+            "角点" to accent,
+            "体心" to accent.copy(alpha = 0.58f),
+        )
+        LatticeMotif.BODY_CENTERED_TETRAGONAL -> listOf(
+            "角点" to accent,
+            "体心" to accent.copy(alpha = 0.58f),
+        )
+        LatticeMotif.FACE_CENTERED -> listOf(
+            "角点" to accent,
+            "面心" to accent.copy(alpha = 0.58f),
+        )
+        LatticeMotif.RHOMBOHEDRAL -> listOf("晶胞顶点" to accent)
         LatticeMotif.DIAMOND -> listOf(
             "晶胞原子" to accent,
             "四面体键" to accent.copy(alpha = 0.48f),
@@ -830,6 +1383,21 @@ private fun BoxScope.LatticeLegend(
             }
         }
     }
+}
+
+internal fun crystalAxisLegend(kind: CrystalKind, motif: LatticeMotif): String = when {
+    motif == LatticeMotif.RHOMBOHEDRAL -> "a = b = c · α = β = γ ≠ 90°"
+    motif == LatticeMotif.HEXAGONAL_CLOSE_PACKED ||
+        motif == LatticeMotif.HEXAGONAL_LATTICE ||
+        motif == LatticeMotif.GRAPHITE -> "a = b ≠ c · γ = 120°"
+    kind == CrystalKind.CUBIC -> "a = b = c · α = β = γ = 90°"
+    kind == CrystalKind.TETRAGONAL -> "a = b ≠ c · α = β = γ = 90°"
+    kind == CrystalKind.HEXAGONAL -> "a = b ≠ c · γ = 120°"
+    kind == CrystalKind.ORTHORHOMBIC -> "a, b, c · α = β = γ = 90°"
+    kind == CrystalKind.TRIGONAL -> "a = b ≠ c · α = β = 90°，γ = 120°"
+    kind == CrystalKind.MONOCLINIC -> "a, b, c；α = γ = 90°，β ≠ 90°"
+    kind == CrystalKind.TRICLINIC -> "a, b, c；α ≠ β ≠ γ ≠ 90°"
+    else -> "轴系待定"
 }
 
 private fun DrawScope.drawHexagonalLatticeCell(accent: Color) {
@@ -896,23 +1464,67 @@ private fun DrawScope.drawHexagonalLatticeCell(accent: Color) {
     }
 }
 
+internal data class HexagonalClosePackedGeometry(
+    val top: List<Offset>,
+    val bottom: List<Offset>,
+    val topCenter: Offset,
+    val bottomCenter: Offset,
+    val middleAtoms: List<Offset>,
+) {
+    val atomCenters: List<Offset>
+        get() = top + bottom + middleAtoms + listOf(topCenter, bottomCenter)
+}
+
+internal fun hexagonalClosePackedCellGeometry(
+    canvasWidth: Float,
+    canvasHeight: Float,
+    padding: Float,
+): HexagonalClosePackedGeometry {
+    val top = (0 until 6).map { index ->
+        val angle = Math.PI / 3.0 * index - Math.PI / 2.0
+        Offset(
+            x = cos(angle).toFloat(),
+            y = sin(angle).toFloat() * 0.38f,
+        )
+    }
+    val verticalHeight = 1.58f
+    val bottom = top.map { point -> point + Offset(0f, verticalHeight) }
+    val topCenter = Offset.Zero
+    val bottomCenter = Offset(0f, verticalHeight)
+    val middleAtoms = listOf(
+        Offset(-0.43f, verticalHeight * 0.5f + 0.04f),
+        Offset(0.43f, verticalHeight * 0.5f + 0.04f),
+        Offset(0f, verticalHeight * 0.5f - 0.24f),
+    )
+    val rawAtoms = top + bottom + middleAtoms + listOf(topCenter, bottomCenter)
+    val fit = fitProjectedPoints(
+        points = rawAtoms,
+        canvasWidth = canvasWidth,
+        canvasHeight = canvasHeight,
+        padding = padding,
+    )
+    return HexagonalClosePackedGeometry(
+        top = top.map(fit::map),
+        bottom = bottom.map(fit::map),
+        topCenter = fit.map(topCenter),
+        bottomCenter = fit.map(bottomCenter),
+        middleAtoms = middleAtoms.map(fit::map),
+    )
+}
+
 private fun DrawScope.drawHexagonalClosePackedCell(
     accent: Color,
     onSurface: Color,
     glow: Float,
 ) {
-    val center = Offset(size.width * 0.5f, size.height * 0.34f)
-    val radiusX = size.width * 0.3f
-    val radiusY = size.height * 0.105f
-    val verticalHeight = size.height * 0.44f
-    val top = (0 until 6).map { index ->
-        val angle = Math.PI / 3.0 * index - Math.PI / 2.0
-        Offset(
-            center.x + cos(angle).toFloat() * radiusX,
-            center.y + sin(angle).toFloat() * radiusY,
-        )
-    }
-    val bottom = top.map { point -> point + Offset(0f, verticalHeight) }
+    val atomRadius = 4.2.dp.toPx()
+    val geometry = hexagonalClosePackedCellGeometry(
+        canvasWidth = size.width,
+        canvasHeight = size.height,
+        padding = 12.dp.toPx() + atomRadius,
+    )
+    val top = geometry.top
+    val bottom = geometry.bottom
     val edges = buildList {
         top.indices.forEach { index ->
             add(top[index] to top[(index + 1) % top.size])
@@ -929,44 +1541,40 @@ private fun DrawScope.drawHexagonalClosePackedCell(
             cap = StrokeCap.Round,
         )
     }
-    val topCenter = Offset(center.x, center.y)
-    val bottomCenter = Offset(center.x, center.y + verticalHeight)
-    (top + bottom + listOf(topCenter, bottomCenter)).forEach { point ->
-        drawCellAtom(point, accent, onSurface, 4.2.dp.toPx(), glow * 0.72f, accent)
-    }
-    val middleY = center.y + verticalHeight * 0.5f
-    listOf(
-        Offset(center.x - radiusX * 0.42f, middleY + radiusY * 0.08f),
-        Offset(center.x + radiusX * 0.42f, middleY + radiusY * 0.08f),
-        Offset(center.x, middleY - radiusY * 0.7f),
-    ).forEach { point ->
-        drawCellAtom(point, accent, onSurface, 4.2.dp.toPx(), glow * 0.72f, accent)
+    geometry.atomCenters.forEach { point ->
+        drawCellAtom(point, accent, onSurface, atomRadius, glow * 0.72f, accent)
     }
 }
 
 private fun DrawScope.drawGraphiteCell(accent: Color, onSurface: Color, glow: Float) {
-    val radiusX = size.width * 0.045f
-    val radiusY = size.height * 0.055f
-    val lower = honeycombLayerGeometry(
-        center = Offset(size.width * 0.47f, size.height * 0.72f),
+    val radiusX = 1f
+    val radiusY = 0.84f
+    val rawLower = honeycombLayerGeometry(
+        center = Offset.Zero,
         radiusX = radiusX,
         radiusY = radiusY,
     )
-    val upper = honeycombLayerGeometry(
-        center = Offset(size.width * 0.47f, size.height * 0.28f) +
-            graphiteAbLayerOffset(radiusX, radiusY),
+    val rawUpper = honeycombLayerGeometry(
+        center = graphiteAbLayerOffset(radiusX, radiusY),
         radiusX = radiusX,
         radiusY = radiusY,
+    )
+    val fitted = fitGraphiteLayers(
+        lower = rawLower,
+        upper = rawUpper,
+        canvasWidth = size.width,
+        canvasHeight = size.height,
+        padding = 12.dp.toPx() + 3.dp.toPx(),
     )
     drawGraphiteLayer(
-        geometry = lower,
+        geometry = fitted.lower,
         accent = accent.copy(alpha = 0.38f),
         onSurface = onSurface,
         glow = glow * 0.45f,
         dashed = true,
     )
     drawGraphiteLayer(
-        geometry = upper,
+        geometry = fitted.upper,
         accent = accent,
         onSurface = onSurface,
         glow = glow * 0.72f,
@@ -1019,50 +1627,189 @@ private fun DrawScope.drawGraphiteLayer(
     }
 }
 
-private fun DrawScope.drawRhombohedralCell(
-    accent: Color,
-    onSurface: Color,
-    glow: Float,
-    drawAtoms: Boolean,
+internal data class ProjectedPointFit(
+    val points: List<Offset>,
+    val scale: Float,
+    val translation: Offset,
 ) {
-    val origin = Offset(size.width * 0.50f, size.height * 0.82f)
-    val axisLength = size.height * 0.56f
-    val axisAngles = listOf(
-        Math.toRadians(-68.0),
-        Math.toRadians(-102.0),
-        Math.toRadians(-154.0),
+    fun map(point: Offset): Offset = Offset(
+        x = point.x * scale + translation.x,
+        y = point.y * scale + translation.y,
     )
-    fun vertex(index: Int): Offset {
-        val angle = axisAngles[index]
+}
+
+internal fun fitProjectedPoints(
+    points: List<Offset>,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    padding: Float,
+): ProjectedPointFit {
+    if (points.isEmpty()) {
+        return ProjectedPointFit(emptyList(), scale = 1f, translation = Offset.Zero)
+    }
+    val safeWidth = canvasWidth.coerceAtLeast(1f)
+    val safeHeight = canvasHeight.coerceAtLeast(1f)
+    val maxPadding = minOf(safeWidth, safeHeight) * 0.45f
+    val safePadding = padding.coerceIn(0f, maxPadding)
+    val availableWidth = (safeWidth - safePadding * 2f).coerceAtLeast(1f)
+    val availableHeight = (safeHeight - safePadding * 2f).coerceAtLeast(1f)
+    val minX = points.minOf { it.x }
+    val maxX = points.maxOf { it.x }
+    val minY = points.minOf { it.y }
+    val maxY = points.maxOf { it.y }
+    val spanX = maxX - minX
+    val spanY = maxY - minY
+    val scaleX = if (spanX > 0.001f) availableWidth / spanX else Float.POSITIVE_INFINITY
+    val scaleY = if (spanY > 0.001f) availableHeight / spanY else Float.POSITIVE_INFINITY
+    val uniformScale = minOf(scaleX, scaleY).takeIf { it.isFinite() } ?: 1f
+    val sourceCenter = Offset(
+        x = (minX + maxX) * 0.5f,
+        y = (minY + maxY) * 0.5f,
+    )
+    val targetCenter = Offset(safeWidth * 0.5f, safeHeight * 0.5f)
+    val translation = targetCenter - sourceCenter * uniformScale
+    return ProjectedPointFit(
+        points = points.map { point -> point * uniformScale + translation },
+        scale = uniformScale,
+        translation = translation,
+    )
+}
+
+internal data class ProjectedCellGeometry(
+    val vertices: List<Offset>,
+    val origin: Offset,
+    val scale: Float,
+) {
+    fun pointAt(x: Float, y: Float, z: Float): Offset {
+        if (vertices.size != 8) return origin
+        val originPoint = vertices[4]
+        val xAxis = vertices[5] - originPoint
+        val yAxis = vertices[0] - originPoint
+        val zAxis = vertices[6] - originPoint
         return Offset(
-            origin.x + cos(angle).toFloat() * axisLength,
-            origin.y + sin(angle).toFloat() * axisLength,
+            x = originPoint.x + xAxis.x * x + yAxis.x * y + zAxis.x * z,
+            y = originPoint.y + xAxis.y * x + yAxis.y * y + zAxis.y * z,
         )
     }
-    fun point(a: Float, b: Float, c: Float): Offset {
-        val axisA = vertex(0) - origin
-        val axisB = vertex(1) - origin
-        val axisC = vertex(2) - origin
-        return origin + axisA * a + axisB * b + axisC * c
+}
+
+internal fun projectedCellGeometry(
+    motif: LatticeMotif,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    padding: Float,
+): ProjectedCellGeometry {
+    val safeWidth = canvasWidth.coerceAtLeast(1f)
+    val safeHeight = canvasHeight.coerceAtLeast(1f)
+    val basis = when (motif) {
+        LatticeMotif.CUBIC_LATTICE,
+        LatticeMotif.SIMPLE_CUBIC,
+        LatticeMotif.BODY_CENTERED,
+        LatticeMotif.FACE_CENTERED,
+        LatticeMotif.DIAMOND,
+        -> CellBasis(
+            xAxis = Offset(safeWidth * 0.38f, 0f),
+            yAxis = Offset(0f, -safeHeight * 0.62f),
+            zAxis = Offset(safeWidth * 0.26f, -safeHeight * 0.18f),
+        )
+        LatticeMotif.BODY_CENTERED_TETRAGONAL -> CellBasis(
+            xAxis = Offset(safeWidth * 0.36f, 0f),
+            yAxis = Offset(0f, -safeHeight * 0.72f),
+            zAxis = Offset(safeWidth * 0.26f, -safeHeight * 0.18f),
+        )
+        LatticeMotif.GENERIC_TETRAGONAL -> CellBasis(
+            xAxis = Offset(safeWidth * 0.36f, 0f),
+            yAxis = Offset(0f, -safeHeight * 0.64f),
+            zAxis = Offset(safeWidth * 0.26f, -safeHeight * 0.18f),
+        )
+        LatticeMotif.GENERIC_ORTHORHOMBIC -> CellBasis(
+            xAxis = Offset(safeWidth * 0.44f, 0f),
+            yAxis = Offset(0f, -safeHeight * 0.60f),
+            zAxis = Offset(safeWidth * 0.20f, -safeHeight * 0.19f),
+        )
+        LatticeMotif.GENERIC_MONOCLINIC -> CellBasis(
+            xAxis = Offset(safeWidth * 0.42f, 0f),
+            yAxis = Offset(safeWidth * 0.20f, -safeHeight * 0.62f),
+            zAxis = Offset(safeWidth * 0.24f, -safeHeight * 0.18f),
+        )
+        LatticeMotif.GENERIC_TRICLINIC -> CellBasis(
+            xAxis = Offset(safeWidth * 0.42f, safeHeight * 0.05f),
+            yAxis = Offset(safeWidth * 0.24f, -safeHeight * 0.60f),
+            zAxis = Offset(safeWidth * 0.25f, -safeHeight * 0.22f),
+        )
+        LatticeMotif.RHOMBOHEDRAL -> {
+            val axisLength = minOf(safeWidth, safeHeight) * 0.54f
+            val axisAngles = listOf(
+                Math.toRadians(-68.0),
+                Math.toRadians(-102.0),
+                Math.toRadians(-154.0),
+            )
+            CellBasis(
+                xAxis = Offset(
+                    cos(axisAngles[0]).toFloat() * axisLength,
+                    sin(axisAngles[0]).toFloat() * axisLength,
+                ),
+                yAxis = Offset(
+                    cos(axisAngles[1]).toFloat() * axisLength,
+                    sin(axisAngles[1]).toFloat() * axisLength,
+                ),
+                zAxis = Offset(
+                    cos(axisAngles[2]).toFloat() * axisLength,
+                    sin(axisAngles[2]).toFloat() * axisLength,
+                ),
+            )
+        }
+        else -> return ProjectedCellGeometry(emptyList(), Offset.Zero, 1f)
     }
-    val vertices = listOf(
-        point(0f, 0f, 0f),
-        point(1f, 0f, 0f),
+    fun point(x: Float, y: Float, z: Float): Offset = Offset(
+        x = basis.xAxis.x * x + basis.yAxis.x * y + basis.zAxis.x * z,
+        y = basis.xAxis.y * x + basis.yAxis.y * y + basis.zAxis.y * z,
+    )
+    val rawVertices = listOf(
         point(0f, 1f, 0f),
-        point(0f, 0f, 1f),
         point(1f, 1f, 0f),
-        point(1f, 0f, 1f),
         point(0f, 1f, 1f),
         point(1f, 1f, 1f),
+        point(0f, 0f, 0f),
+        point(1f, 0f, 0f),
+        point(0f, 0f, 1f),
+        point(1f, 0f, 1f),
     )
-    val edges = listOf(
-        0 to 1, 0 to 2, 0 to 3,
-        1 to 4, 1 to 5,
-        2 to 4, 2 to 6,
-        3 to 5, 3 to 6,
-        4 to 7, 5 to 7, 6 to 7,
+    val fit = fitProjectedPoints(rawVertices, safeWidth, safeHeight, padding)
+    return ProjectedCellGeometry(
+        vertices = fit.points,
+        origin = fit.map(Offset.Zero),
+        scale = fit.scale,
     )
-    edges.forEach { (start, end) ->
+}
+
+private data class CellBasis(
+    val xAxis: Offset,
+    val yAxis: Offset,
+    val zAxis: Offset,
+)
+
+private val GENERIC_PARALLELEPIPED_MOTIFS = setOf(
+    LatticeMotif.GENERIC_TETRAGONAL,
+    LatticeMotif.GENERIC_ORTHORHOMBIC,
+    LatticeMotif.GENERIC_MONOCLINIC,
+    LatticeMotif.GENERIC_TRICLINIC,
+)
+
+private val CRYSTAL_CELL_EDGES = listOf(
+    0 to 1, 0 to 2, 0 to 4,
+    1 to 3, 1 to 5,
+    2 to 3, 2 to 6,
+    3 to 7,
+    4 to 5, 4 to 6,
+    5 to 7, 6 to 7,
+)
+
+private fun DrawScope.drawProjectedCellEdges(
+    vertices: List<Offset>,
+    accent: Color,
+) {
+    CRYSTAL_CELL_EDGES.forEach { (start, end) ->
         drawLine(
             color = accent.copy(alpha = 0.76f),
             start = vertices[start],
@@ -1071,23 +1818,43 @@ private fun DrawScope.drawRhombohedralCell(
             cap = StrokeCap.Round,
         )
     }
+}
+
+private fun DrawScope.drawRhombohedralCell(
+    accent: Color,
+    onSurface: Color,
+    glow: Float,
+    drawAtoms: Boolean,
+) {
+    val geometry = projectedCellGeometry(
+        motif = LatticeMotif.RHOMBOHEDRAL,
+        canvasWidth = size.width,
+        canvasHeight = size.height,
+        padding = 12.dp.toPx() + 4.2.dp.toPx(),
+    )
+    if (geometry.vertices.size != 8) return
+    drawProjectedCellEdges(geometry.vertices, accent)
     if (drawAtoms) {
         val cornerFill = Color(0xFFA8B8C8)
-        vertices.forEach { vertex ->
+        geometry.vertices.forEach { vertex ->
             drawCellAtom(vertex, cornerFill, onSurface, 4.2.dp.toPx(), glow, accent)
         }
     }
-    val alphaArcCenter = origin
+    val arcRadius = minOf(
+        18.dp.toPx(),
+        geometry.origin.x,
+        geometry.origin.y,
+    ).coerceAtLeast(3.dp.toPx())
     drawArc(
         color = accent.copy(alpha = 0.55f),
         startAngle = -154f,
         sweepAngle = 52f,
         useCenter = false,
         topLeft = Offset(
-            alphaArcCenter.x - 24.dp.toPx(),
-            alphaArcCenter.y - 24.dp.toPx(),
+            geometry.origin.x - arcRadius,
+            geometry.origin.y - arcRadius,
         ),
-        size = Size(48.dp.toPx(), 48.dp.toPx()),
+        size = Size(arcRadius * 2f, arcRadius * 2f),
         style = Stroke(
             width = 1.dp.toPx(),
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
@@ -1096,52 +1863,55 @@ private fun DrawScope.drawRhombohedralCell(
 }
 
 private fun DrawScope.drawGenericCell(
+    motif: LatticeMotif,
     accent: Color,
-    xRatio: Float,
-    yRatio: Float,
-    zRatio: Float,
-    skewRatio: Float,
 ) {
-    val origin = Offset(size.width * 0.18f, size.height * 0.79f)
-    val xAxis = Offset(size.width * xRatio, 0f)
-    val yAxis = Offset(size.width * skewRatio, -size.height * yRatio)
-    val zAxis = Offset(size.width * zRatio, -size.height * 0.18f)
-    fun point(x: Float, y: Float, z: Float): Offset = Offset(
-        origin.x + xAxis.x * x + yAxis.x * y + zAxis.x * z,
-        origin.y + xAxis.y * x + yAxis.y * y + zAxis.y * z,
+    val geometry = projectedCellGeometry(
+        motif = motif,
+        canvasWidth = size.width,
+        canvasHeight = size.height,
+        padding = 12.dp.toPx(),
     )
-    val points = listOf(
-        point(0f, 1f, 0f),
-        point(1f, 1f, 0f),
-        point(0f, 1f, 1f),
-        point(1f, 1f, 1f),
-        point(0f, 0f, 0f),
-        point(1f, 0f, 0f),
-        point(0f, 0f, 1f),
-        point(1f, 0f, 1f),
-    )
-    listOf(
-        0 to 1, 0 to 2, 0 to 4,
-        1 to 3, 1 to 5,
-        2 to 3, 2 to 6,
-        3 to 7,
-        4 to 5, 4 to 6,
-        5 to 7, 6 to 7,
-    ).forEach { (start, end) ->
-        drawLine(
-            color = accent.copy(alpha = 0.76f),
-            start = points[start],
-            end = points[end],
-            strokeWidth = 1.4.dp.toPx(),
-            cap = StrokeCap.Round,
-        )
-    }
+    if (geometry.vertices.size != 8) return
+    drawProjectedCellEdges(geometry.vertices, accent)
 }
 
 internal data class HoneycombGeometry(
     val bonds: List<Pair<Offset, Offset>>,
     val atomCenters: List<Offset>,
 )
+
+internal data class GraphiteLayersGeometry(
+    val lower: HoneycombGeometry,
+    val upper: HoneycombGeometry,
+)
+
+internal fun fitGraphiteLayers(
+    lower: HoneycombGeometry,
+    upper: HoneycombGeometry,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    padding: Float,
+): GraphiteLayersGeometry {
+    val allPoints = lower.atomCenters + upper.atomCenters
+    if (allPoints.isEmpty()) {
+        return GraphiteLayersGeometry(lower, upper)
+    }
+    val fit = fitProjectedPoints(
+        points = allPoints,
+        canvasWidth = canvasWidth,
+        canvasHeight = canvasHeight,
+        padding = padding,
+    )
+    fun transform(geometry: HoneycombGeometry): HoneycombGeometry = HoneycombGeometry(
+        bonds = geometry.bonds.map { (start, end) -> fit.map(start) to fit.map(end) },
+        atomCenters = geometry.atomCenters.map(fit::map),
+    )
+    return GraphiteLayersGeometry(
+        lower = transform(lower),
+        upper = transform(upper),
+    )
+}
 
 internal fun graphiteAbLayerOffset(radiusX: Float, radiusY: Float): Offset =
     Offset(
@@ -1281,6 +2051,29 @@ internal fun latticeMotifCompatible(kind: CrystalKind, motif: LatticeMotif): Boo
         LatticeMotif.GENERIC -> false
     }
 
+internal fun crystalKindForMotif(motif: LatticeMotif): CrystalKind = when (motif) {
+    LatticeMotif.CUBIC_LATTICE,
+    LatticeMotif.SIMPLE_CUBIC,
+    LatticeMotif.BODY_CENTERED,
+    LatticeMotif.FACE_CENTERED,
+    LatticeMotif.DIAMOND,
+    -> CrystalKind.CUBIC
+    LatticeMotif.GENERIC_TETRAGONAL,
+    LatticeMotif.BODY_CENTERED_TETRAGONAL,
+    -> CrystalKind.TETRAGONAL
+    LatticeMotif.GENERIC_ORTHORHOMBIC -> CrystalKind.ORTHORHOMBIC
+    LatticeMotif.GENERIC_TRIGONAL,
+    LatticeMotif.RHOMBOHEDRAL,
+    -> CrystalKind.TRIGONAL
+    LatticeMotif.GENERIC_MONOCLINIC -> CrystalKind.MONOCLINIC
+    LatticeMotif.GENERIC_TRICLINIC -> CrystalKind.TRICLINIC
+    LatticeMotif.HEXAGONAL_LATTICE,
+    LatticeMotif.HEXAGONAL_CLOSE_PACKED,
+    LatticeMotif.GRAPHITE,
+    -> CrystalKind.HEXAGONAL
+    LatticeMotif.GENERIC -> CrystalKind.UNKNOWN
+}
+
 private fun crystalSystemLabel(kind: CrystalKind): String = when (kind) {
     CrystalKind.CUBIC -> "立方晶系"
     CrystalKind.HEXAGONAL -> "六方晶系"
@@ -1293,20 +2086,20 @@ private fun crystalSystemLabel(kind: CrystalKind): String = when (kind) {
 }
 
 private fun latticeCaption(motif: LatticeMotif): String = when (motif) {
-    LatticeMotif.CUBIC_LATTICE -> "立方晶胞轴示意 · 非原子坐标"
-    LatticeMotif.GENERIC_TETRAGONAL -> "四方晶胞轴示意 · 非原子坐标"
-    LatticeMotif.GENERIC_ORTHORHOMBIC -> "正交晶胞轴示意 · 非原子坐标"
-    LatticeMotif.GENERIC_TRIGONAL -> "三方晶胞轴示意 · 非原子坐标"
-    LatticeMotif.GENERIC_MONOCLINIC -> "单斜晶胞轴示意 · 非原子坐标"
-    LatticeMotif.GENERIC_TRICLINIC -> "三斜晶胞轴示意 · 非原子坐标"
-    LatticeMotif.HEXAGONAL_LATTICE -> "六方棱柱轴示意 · 非原子坐标"
+    LatticeMotif.CUBIC_LATTICE -> "仅显示立方晶胞轴与 8 个顶点，未补绘原子基元"
+    LatticeMotif.GENERIC_TETRAGONAL -> "仅显示四方晶胞轴与顶点，未补绘原子基元"
+    LatticeMotif.GENERIC_ORTHORHOMBIC -> "仅显示正交晶胞轴与顶点，未补绘原子基元"
+    LatticeMotif.GENERIC_TRIGONAL -> "仅显示三方 / 六方晶胞轴，未补绘原子基元"
+    LatticeMotif.GENERIC_MONOCLINIC -> "仅显示单斜晶胞轴与顶点，未补绘原子基元"
+    LatticeMotif.GENERIC_TRICLINIC -> "仅显示三斜晶胞轴与顶点，未补绘原子基元"
+    LatticeMotif.HEXAGONAL_LATTICE -> "仅显示六方棱柱轴与顶点，未补绘原子基元"
     LatticeMotif.SIMPLE_CUBIC -> "8 个角格点 · 折算 1 个原子/胞"
     LatticeMotif.BODY_CENTERED -> "8 角 + 1 体心 · 折算 2 个原子/胞"
     LatticeMotif.FACE_CENTERED -> "8 角 + 6 面心 · 折算 4 个原子/胞"
     LatticeMotif.DIAMOND -> "金刚石立方 · 折算 8 个原子/胞"
-    LatticeMotif.BODY_CENTERED_TETRAGONAL -> "体心四方（BCT）"
-    LatticeMotif.RHOMBOHEDRAL -> "菱方晶胞 · 8 个顶点 · 折算 1 个原子/胞"
-    LatticeMotif.HEXAGONAL_CLOSE_PACKED -> "HCP 晶胞 · ABAB 堆垛 · 折算 6 个原子/胞"
+    LatticeMotif.BODY_CENTERED_TETRAGONAL -> "体心四方（BCT）示意 · 非真实原子坐标"
+        LatticeMotif.RHOMBOHEDRAL -> "菱方晶胞原型 · 显示 8 个顶点，不绘制内部原子"
+        LatticeMotif.HEXAGONAL_CLOSE_PACKED -> "HCP 原子原型 · ABAB 堆垛示意，不表示完整晶胞坐标"
     LatticeMotif.GRAPHITE -> "2H 石墨 · 两层错位蜂窝 · 非真实坐标"
     LatticeMotif.GENERIC -> "通用晶胞示意"
 }
@@ -1355,36 +2148,38 @@ private fun faceCenters(points: List<Offset>): List<Offset> {
     return faces.map { indexes -> averagePoints(indexes.map(points::get)) }
 }
 
-@Composable
-private fun CrystalAxisLabel(label: String) {
-    Text(
-        text = label,
-        modifier = Modifier
-            .background(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                shape = RoundedCornerShape(4.dp),
-            )
-            .padding(horizontal = 5.dp, vertical = 2.dp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelSmall,
-    )
-}
+internal const val DETAIL_VISIBLE_SPECTRUM_MIN_NM = 380.0
+internal const val DETAIL_VISIBLE_SPECTRUM_MAX_NM = 780.0
+
+internal fun visibleSpectrumFraction(wavelengthNm: Double): Float =
+    ((wavelengthNm - DETAIL_VISIBLE_SPECTRUM_MIN_NM) /
+        (DETAIL_VISIBLE_SPECTRUM_MAX_NM - DETAIL_VISIBLE_SPECTRUM_MIN_NM))
+        .coerceIn(0.0, 1.0)
+        .toFloat()
+
+internal fun visibleSpectrumLines(linesNm: List<Double>): List<Double> =
+    linesNm.filter { wavelength ->
+        wavelength.isFinite() &&
+            wavelength in DETAIL_VISIBLE_SPECTRUM_MIN_NM..DETAIL_VISIBLE_SPECTRUM_MAX_NM
+    }
 
 @Composable
 internal fun EmissionSpectrum(
     linesNm: List<Double>,
     modifier: Modifier = Modifier,
 ) {
+    val visibleLines = remember(linesNm) { visibleSpectrumLines(linesNm) }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(74.dp)
             .background(Color(0xFF07090D), RoundedCornerShape(8.dp))
             .semantics {
-                contentDescription = if (linesNm.isEmpty()) {
+                contentDescription = if (visibleLines.isEmpty()) {
                     "暂无元素谱线数据"
                 } else {
-                    "发射光谱，共 ${linesNm.size} 条谱线"
+                    "发射光谱，可见光 380 至 780 纳米，共 ${visibleLines.size} 条谱线；" +
+                        "仅编码波长位置，未编码强度"
                 }
             },
     ) {
@@ -1407,23 +2202,15 @@ internal fun EmissionSpectrum(
                 color = Color.Black.copy(alpha = 0.72f),
                 cornerRadius = CornerRadius(5.dp.toPx()),
             )
-            if (linesNm.isNotEmpty()) {
-                linesNm.forEach { wavelength ->
-                    val normalized = ((wavelength - 380.0) / (750.0 - 380.0))
-                        .coerceIn(0.0, 1.0)
-                    val x = size.width * normalized.toFloat()
+            if (visibleLines.isNotEmpty()) {
+                visibleLines.forEach { wavelength ->
+                    val x = size.width * visibleSpectrumFraction(wavelength)
                     drawLine(
                         color = spectrumColor(wavelength),
                         start = Offset(x, 0f),
                         end = Offset(x, size.height),
-                        strokeWidth = 1.7.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = spectrumColor(wavelength).copy(alpha = 0.18f),
-                        start = Offset(x - 2.dp.toPx(), 0f),
-                        end = Offset(x + 2.dp.toPx(), size.height),
-                        strokeWidth = 4.dp.toPx(),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Square,
                     )
                 }
             } else {
@@ -1437,14 +2224,42 @@ internal fun EmissionSpectrum(
                     )
                 }
             }
+            listOf(400.0, 450.0, 500.0, 550.0, 600.0, 650.0, 700.0, 750.0).forEach { wavelength ->
+                val x = size.width * visibleSpectrumFraction(wavelength)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.14f),
+                    start = Offset(x, size.height * 0.84f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 0.8.dp.toPx(),
+                )
+            }
         }
-        if (linesNm.isEmpty()) {
+        if (visibleLines.isEmpty()) {
             Text(
                 text = "暂无本地谱线数据",
                 modifier = Modifier.align(Alignment.Center),
                 color = Color.White.copy(alpha = 0.76f),
                 style = MaterialTheme.typography.labelSmall,
             )
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            listOf(380, 500, 600, 700, 780).forEach { wavelength ->
+                Text(
+                    text = if (wavelength == 380 || wavelength == 780) {
+                        "$wavelength nm"
+                    } else {
+                        wavelength.toString()
+                    },
+                    color = Color.White.copy(alpha = 0.62f),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                )
+            }
         }
     }
 }
@@ -1615,13 +2430,13 @@ private val SIMPLE_CUBIC_SYMBOL = Regex("""(?:^|\W)sc(?:$|\W)""")
 
 internal fun latticeMotifLabel(motif: LatticeMotif): String = when (motif) {
     LatticeMotif.GENERIC -> "数据未指定"
-    LatticeMotif.CUBIC_LATTICE -> "立方晶系 · 理想化晶胞"
-    LatticeMotif.GENERIC_TETRAGONAL -> "四方晶系 · 理想化晶胞"
-    LatticeMotif.GENERIC_ORTHORHOMBIC -> "正交晶系 · 理想化晶胞"
-    LatticeMotif.GENERIC_TRIGONAL -> "三方晶系 · 理想化晶胞"
-    LatticeMotif.GENERIC_MONOCLINIC -> "单斜晶系 · 理想化晶胞"
-    LatticeMotif.GENERIC_TRICLINIC -> "三斜晶系 · 理想化晶胞"
-    LatticeMotif.HEXAGONAL_LATTICE -> "六方晶系 · 理想化晶胞"
+    LatticeMotif.CUBIC_LATTICE -> "立方晶系 · 轴 / 顶点示意"
+    LatticeMotif.GENERIC_TETRAGONAL -> "四方晶系 · 轴 / 顶点示意"
+    LatticeMotif.GENERIC_ORTHORHOMBIC -> "正交晶系 · 轴 / 顶点示意"
+    LatticeMotif.GENERIC_TRIGONAL -> "三方晶系 · 轴 / 顶点示意"
+    LatticeMotif.GENERIC_MONOCLINIC -> "单斜晶系 · 轴 / 顶点示意"
+    LatticeMotif.GENERIC_TRICLINIC -> "三斜晶系 · 轴 / 顶点示意"
+    LatticeMotif.HEXAGONAL_LATTICE -> "六方晶系 · 轴 / 顶点示意"
     LatticeMotif.SIMPLE_CUBIC -> "简单立方（SC）"
     LatticeMotif.BODY_CENTERED -> "体心立方（BCC）"
     LatticeMotif.FACE_CENTERED -> "面心立方（FCC）"

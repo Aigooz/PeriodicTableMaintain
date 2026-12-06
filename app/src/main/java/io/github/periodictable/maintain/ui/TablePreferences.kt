@@ -57,10 +57,7 @@ data class PeriodicTablePreferences(
     val zoom: Float = DEFAULT_ZOOM,
 ) {
     fun normalized(): PeriodicTablePreferences = copy(
-        zoom = zoom
-            .takeIf(Float::isFinite)
-            ?.coerceIn(MIN_ZOOM, MAX_ZOOM)
-            ?: DEFAULT_ZOOM,
+        zoom = normalizedPeriodicTableZoom(zoom),
     )
 
     fun toStorageString(): String = buildString {
@@ -71,18 +68,14 @@ data class PeriodicTablePreferences(
         append(";actinides=").append(if (actinidesExpanded) 1 else 0)
         append(";sort=").append(sortField?.name.orEmpty())
         append(";sortAscending=").append(if (sortAscending) 1 else 0)
-        append(";zoom=").append(
-            zoom.takeIf(Float::isFinite)
-                ?.coerceIn(MIN_ZOOM, MAX_ZOOM)
-                ?: DEFAULT_ZOOM,
-        )
+        append(";zoom=").append(normalizedPeriodicTableZoom(zoom))
     }
 
     companion object {
         const val PERSISTENCE_VERSION = 1
-        const val MIN_ZOOM = 0.65f
-        const val MAX_ZOOM = 2.4f
-        const val DEFAULT_ZOOM = 1f
+        const val MIN_ZOOM = 0.6f
+        const val MAX_ZOOM = 5f
+        const val DEFAULT_ZOOM = 1.15f
 
         fun fromStorageString(raw: String?): PeriodicTablePreferences {
             if (raw.isNullOrBlank()) return PeriodicTablePreferences()
@@ -117,11 +110,17 @@ data class PeriodicTablePreferences(
                             .firstOrNull { it.name == value }
                     },
                 sortAscending = boolean("sortAscending", true),
-                zoom = values["zoom"]?.toFloatOrNull()
-                    ?.takeIf(Float::isFinite)
-                    ?.coerceIn(MIN_ZOOM, MAX_ZOOM)
-                    ?: DEFAULT_ZOOM,
-            )
+                zoom = normalizedPeriodicTableZoom(values["zoom"]?.toFloatOrNull()),
+            ).normalized()
         }
     }
 }
+
+internal fun normalizedPeriodicTableZoom(value: Float?): Float =
+    value
+        ?.takeIf(Float::isFinite)
+        ?.coerceIn(
+            PeriodicTablePreferences.MIN_ZOOM,
+            PeriodicTablePreferences.MAX_ZOOM,
+        )
+        ?: PeriodicTablePreferences.DEFAULT_ZOOM

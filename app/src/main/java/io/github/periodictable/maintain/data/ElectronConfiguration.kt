@@ -63,10 +63,22 @@ object ElectronConfiguration {
             .replace(Regex("""\s+"""), " ")
             .trim()
 
-    fun displayConfiguration(configuration: String): String =
-        compactConfiguration(configuration).replace(Regex("""(?<=[spdfg])\d+""", RegexOption.IGNORE_CASE)) { match ->
+    fun displayConfiguration(
+        configuration: String,
+        includeQualifier: Boolean = true,
+    ): String {
+        val formatted = compactConfiguration(configuration).replace(
+            Regex("""(?<=[spdfg])\d+""", RegexOption.IGNORE_CASE),
+        ) { match ->
             match.value.map { digit -> SUPERSCRIPT_DIGITS[digit.digitToInt()] }.joinToString("")
         }
+        val qualifierLabel = qualifier(configuration)
+        return if (includeQualifier && qualifierLabel != null) {
+            "$formatted（$qualifierLabel）"
+        } else {
+            formatted
+        }
+    }
 
     fun shellLabel(index: Int): String = when (index) {
         0 -> "K"

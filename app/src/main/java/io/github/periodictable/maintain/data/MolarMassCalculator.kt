@@ -5,34 +5,80 @@ data class MolarMassResult(
     val massMax: Double,
     val atoms: Map<String, Double>,
     val formula: String,
+    val representativeIsotopeMassNumbers: Map<String, Int> = emptyMap(),
 ) {
-    val mass: Double
+    /**
+     * Molar mass suitable for a downstream single-value calculation.
+     *
+     * Atomic-weight intervals do not define one molar mass, so this is null
+     * instead of silently selecting [midpointMass].
+     */
+    val singleValueMass: Double?
+        get() = massMin.takeUnless { hasMassRange }
+
+    /**
+     * Explicit midpoint of an interval, for display or interval-aware analysis.
+     * Do not use this as the molar mass in a downstream single-value calculation.
+     */
+    val midpointMass: Double
         get() = (massMin + massMax) / 2.0
+
+    val mass: Double
+        get() = midpointMass
 
     val hasMassRange: Boolean
         get() = kotlin.math.abs(massMax - massMin) > 1e-9
+
+    /**
+     * True when at least one atom used a conventional representative-isotope
+     * mass number because CIAAW does not assign a standard atomic weight.
+     */
+    val isApproximateMass: Boolean
+        get() = representativeIsotopeMassNumbers.isNotEmpty()
 }
 
 object MolarMassCalculator {
     const val MAX_FORMULA_LENGTH = 512
 
-    fun normalizeForInput(formula: String): String = formula.normalizeSubscripts()
+    fun normalizeForInput(formula: String): String =
+        formula
+            .normalizeSubscripts()
+            .normalizeDecimalCommas()
+            .normalizeAsciiHydrateDots()
 
     fun calculate(formula: String, elements: List<Element>): Result<MolarMassResult> = runCatching {
         require(formula.isNotBlank()) { "请输入化学式" }
         require(formula.length <= MAX_FORMULA_LENGTH) {
             "化学式过长（最多 $MAX_FORMULA_LENGTH 个字符）"
         }
-        val normalized = formula.trim().normalizeSubscripts()
-        val weights = elements.mapNotNull { element ->
-            parseAtomicWeight(element.atomicMass)?.let { element.symbol to it }
-        }.toMap()
-        val parsed = FormulaParser(normalized, weights).parse()
+        val normalized = normalizeForInput(formula.trim())
+        val knownSymbols = elements.mapTo(mutableSetOf()) { it.symbol }
+        val weights = mutableMapOf<String, AtomicWeightRange>()
+        val representativeMassNumbers = mutableMapOf<String, Int>()
+        elements.forEach { element ->
+            val standardWeight = parseAtomicWeight(element.atomicMass)
+            if (standardWeight != null) {
+                weights[element.symbol] = standardWeight
+                return@forEach
+            }
+            val representativeMass = representativeAtomicMass(element)
+            if (representativeMass != null) {
+                weights[element.symbol] = AtomicWeightRange(
+                    min = representativeMass.massNumber.toDouble(),
+                    max = representativeMass.massNumber.toDouble(),
+                )
+                representativeMassNumbers[element.symbol] = representativeMass.massNumber
+            }
+        }
+        val parsed = FormulaParser(normalized, weights, knownSymbols).parse()
         MolarMassResult(
             massMin = parsed.mass.min,
             massMax = parsed.mass.max,
             atoms = parsed.atoms.toSortedMap(),
             formula = formula.trim(),
+            representativeIsotopeMassNumbers = representativeMassNumbers
+                .filterKeys { it in parsed.atoms }
+                .toSortedMap(),
         )
     }
 }
@@ -40,6 +86,7 @@ object MolarMassCalculator {
 private class FormulaParser(
     private val source: String,
     private val weights: Map<String, AtomicWeightRange>,
+    private val knownSymbols: Set<String>,
 ) {
     private var position = 0
     private var depth = 0
@@ -114,7 +161,10 @@ private class FormulaParser(
                         position++
                     }
                     val symbol = source.substring(symbolStart, position)
-                    require(symbol in weights) { "未知元素符号或缺少原子量：$symbol" }
+                    require(symbol in knownSymbols) { "未知元素符号：$symbol" }
+                    require(symbol in weights) {
+                        "元素 $symbol 缺少可用的相对原子质量，暂不支持摩尔质量计算"
+                    }
                     val count = parseCount()
                     nodes += AtomNode(symbol = symbol, count = count)
                 }
@@ -216,21 +266,72 @@ private fun parseAtomicWeight(value: String): AtomicWeightRange? {
     if (interval != null) {
         val first = interval.groupValues[1].toDoubleOrNull()
         val second = interval.groupValues[2].toDoubleOrNull()
-        if (first != null && second != null && first > 0.0 && first < 400.0 &&
-            second >= first && second < 400.0
+        if (first != null && second != null && first.isFinite() && second.isFinite() &&
+            first > 0.0 && first < 400.0 && second >= first && second < 400.0
         ) {
             return AtomicWeightRange(min = first, max = second)
         }
         return null
     }
-    val single = SINGLE_WEIGHT_RE.find(value)?.groupValues?.get(1)?.toDoubleOrNull()
-    return single?.takeIf { it > 0.0 && it < 400.0 }
+    val single = SINGLE_WEIGHT_RE.matchEntire(value.trim())?.groupValues?.get(1)?.toDoubleOrNull()
+    return single?.takeIf { it.isFinite() && it > 0.0 && it < 400.0 }
         ?.let { AtomicWeightRange(min = it, max = it) }
 }
 
+private data class RepresentativeAtomicMass(
+    val atomicNumber: Int,
+    val massNumber: Int,
+)
+
+private fun representativeAtomicMass(element: Element): RepresentativeAtomicMass? {
+    if (element.atomicMass.isNotBlank()) return null
+    return REPRESENTATIVE_ATOMIC_MASSES[element.symbol]
+        ?.takeIf { it.atomicNumber == element.atomicNumber }
+}
+
+// IUPAC mass numbers for conventional representative isotopes. These are
+// intentionally integer approximations, used only where CIAAW assigns no
+// standard atomic weight, and are exposed through MolarMassResult.
+private val REPRESENTATIVE_ATOMIC_MASSES = mapOf(
+    "Tc" to RepresentativeAtomicMass(43, 98),
+    "Pm" to RepresentativeAtomicMass(61, 145),
+    "Po" to RepresentativeAtomicMass(84, 209),
+    "At" to RepresentativeAtomicMass(85, 210),
+    "Rn" to RepresentativeAtomicMass(86, 222),
+    "Fr" to RepresentativeAtomicMass(87, 223),
+    "Ra" to RepresentativeAtomicMass(88, 226),
+    "Ac" to RepresentativeAtomicMass(89, 227),
+    "Np" to RepresentativeAtomicMass(93, 237),
+    "Pu" to RepresentativeAtomicMass(94, 244),
+    "Am" to RepresentativeAtomicMass(95, 243),
+    "Cm" to RepresentativeAtomicMass(96, 247),
+    "Bk" to RepresentativeAtomicMass(97, 247),
+    "Cf" to RepresentativeAtomicMass(98, 251),
+    "Es" to RepresentativeAtomicMass(99, 252),
+    "Fm" to RepresentativeAtomicMass(100, 257),
+    "Md" to RepresentativeAtomicMass(101, 258),
+    "No" to RepresentativeAtomicMass(102, 259),
+    "Lr" to RepresentativeAtomicMass(103, 266),
+    "Rf" to RepresentativeAtomicMass(104, 267),
+    "Db" to RepresentativeAtomicMass(105, 268),
+    "Sg" to RepresentativeAtomicMass(106, 269),
+    "Bh" to RepresentativeAtomicMass(107, 270),
+    "Hs" to RepresentativeAtomicMass(108, 269),
+    "Mt" to RepresentativeAtomicMass(109, 278),
+    "Ds" to RepresentativeAtomicMass(110, 281),
+    "Rg" to RepresentativeAtomicMass(111, 282),
+    "Cn" to RepresentativeAtomicMass(112, 285),
+    "Nh" to RepresentativeAtomicMass(113, 286),
+    "Fl" to RepresentativeAtomicMass(114, 289),
+    "Mc" to RepresentativeAtomicMass(115, 290),
+    "Lv" to RepresentativeAtomicMass(116, 293),
+    "Ts" to RepresentativeAtomicMass(117, 294),
+    "Og" to RepresentativeAtomicMass(118, 294),
+)
+
 private val INTERVAL_WEIGHT_RE =
     Regex("""^\[\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*]$""")
-private val SINGLE_WEIGHT_RE = Regex("""^\s*(\d+(?:\.\d+)?)""")
+private val SINGLE_WEIGHT_RE = Regex("""^(\d+(?:\.\d+)?)(?:\(\d+\))?$""")
 
 private fun String.normalizeSubscripts(): String =
     map { char ->
@@ -248,3 +349,22 @@ private fun String.normalizeSubscripts(): String =
             else -> char
         }
     }.joinToString("")
+
+private fun String.normalizeDecimalCommas(): String = replace('，', '.')
+
+private fun String.normalizeAsciiHydrateDots(): String = buildString(length) {
+    var segmentStart = 0
+    this@normalizeAsciiHydrateDots.forEachIndexed { index, char ->
+        if (char !in HYDRATE_SEPARATORS && char != '.') {
+            append(char)
+            return@forEachIndexed
+        }
+        val segment = substring(segmentStart, index).trim()
+        val coefficientOnly = segment.isNotEmpty() &&
+            segment.all { it.isDigit() || it == '.' }
+        append(if (char == '.' && !coefficientOnly) '·' else char)
+        segmentStart = index + 1
+    }
+}
+
+private val HYDRATE_SEPARATORS = setOf('·', '*', '•')

@@ -1,6 +1,9 @@
 package io.github.periodictable.maintain.ui
 
 import androidx.compose.ui.unit.dp
+import io.github.periodictable.maintain.data.Element
+import io.github.periodictable.maintain.data.ElementCategory
+import io.github.periodictable.maintain.data.ElementSortField
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -84,6 +87,69 @@ class PeriodicTableLayoutTest {
         )
     }
 
+    @Test
+    fun scientificSortUsesRankedOrderWithoutChangingSelectedForm() {
+        val elements = listOf(
+            element(3, "6.941", "0.98"),
+            element(1, "1.008", "2.20"),
+            element(2, "", ""),
+        )
+
+        PeriodicTableForm.entries.forEach { form ->
+            val state = periodicTableRenderState(
+                elements = elements,
+                form = form,
+                sortField = ElementSortField.ATOMIC_MASS,
+                sortAscending = true,
+                properties = emptyMap(),
+                extendedProperties = emptyMap(),
+            )
+
+            assertEquals(form, state.form)
+            assertEquals(PeriodicTableContentMode.RANKED_ORDER, state.contentMode)
+            assertEquals(listOf(1, 3, 2), state.elements.map { it.atomicNumber })
+        }
+    }
+
+    @Test
+    fun unsortedGridUsesAtomicNumberCoordinates() {
+        val state = periodicTableRenderState(
+            elements = listOf(
+                element(3, "6.941", "0.98"),
+                element(1, "1.008", "2.20"),
+                element(2, "4.0026", ""),
+            ),
+            form = PeriodicTableForm.IUPAC,
+            sortField = null,
+            sortAscending = true,
+            properties = emptyMap(),
+            extendedProperties = emptyMap(),
+        )
+
+        assertEquals(PeriodicTableForm.IUPAC, state.form)
+        assertEquals(PeriodicTableContentMode.POSITIONED_GRID, state.contentMode)
+        assertEquals(listOf(1, 2, 3), state.elements.map { it.atomicNumber })
+    }
+
     private fun ShortFormCell.atomicNumber(): Int? =
         (this as? ShortFormCell.ElementCell)?.atomicNumber
+
+    private fun element(
+        atomicNumber: Int,
+        atomicMass: String,
+        electronegativity: String,
+    ) = Element(
+        atomicNumber = atomicNumber,
+        symbol = "X$atomicNumber",
+        nameZh = "测试$atomicNumber",
+        nameEn = "Test $atomicNumber",
+        atomicMass = atomicMass,
+        category = ElementCategory.REACTIVE_NONMETAL,
+        period = 1,
+        group = atomicNumber,
+        block = "s",
+        electronConfiguration = "1s1",
+        description = "",
+        electronegativity = electronegativity,
+    )
 }

@@ -179,6 +179,49 @@ class ElementDetailLayoutTest {
     }
 
     @Test
+    fun hexagonalClosePackedCellFitsEveryAtomInsideSafePadding() {
+        val width = 320f
+        val height = 190f
+        val padding = 16f
+        val geometry = hexagonalClosePackedCellGeometry(width, height, padding)
+
+        assertTrue(
+            geometry.atomCenters.all { point ->
+                point.x in padding..(width - padding) &&
+                    point.y in padding..(height - padding)
+            },
+        )
+        assertEquals(17, geometry.atomCenters.size)
+    }
+
+    @Test
+    fun graphiteLayersFitEveryAtomAndBondEndpointInsideSafePadding() {
+        val width = 320f
+        val height = 190f
+        val padding = 16f
+        val radiusX = 1f
+        val radiusY = 0.84f
+        val lower = honeycombLayerGeometry(Offset.Zero, radiusX, radiusY)
+        val upperCenter = graphiteAbLayerOffset(radiusX, radiusY)
+        val upper = honeycombLayerGeometry(upperCenter, radiusX, radiusY)
+        val fitted = fitGraphiteLayers(lower, upper, width, height, padding)
+        val allPoints = fitted.lower.atomCenters + fitted.upper.atomCenters +
+            fitted.lower.bonds.flatMap { (start, end) -> listOf(start, end) } +
+            fitted.upper.bonds.flatMap { (start, end) -> listOf(start, end) }
+
+        assertTrue(
+            allPoints.all { point ->
+                point.x.isFinite() &&
+                    point.y.isFinite() &&
+                    point.x >= padding - 0.01f &&
+                    point.x <= width - padding + 0.01f &&
+                    point.y >= padding - 0.01f &&
+                    point.y <= height - padding + 0.01f
+            },
+        )
+    }
+
+    @Test
     fun diamondBasisHasFourTetrahedralBondsForEveryInteriorAtom() {
         val sites = cubicLatticeSites(LatticeMotif.DIAMOND)
         val bonds = diamondTetrahedralBondIndices(sites)
@@ -194,25 +237,167 @@ class ElementDetailLayoutTest {
     }
 
     @Test
-    fun electronOrbitRadiusKeepsElectronsOutsideTheNucleusAndOnTheirShells() {
-        val center = Offset(50f, 50f)
-        val inner = 30f
-        val outer = 150f
-        val shellCount = 7
-
-        val radii = (0 until shellCount).map {
-            electronOrbitRadius(it, shellCount, inner, outer)
-        }
-        assertEquals(inner, radii.first(), 0.001f)
-        assertEquals(outer, radii.last(), 0.001f)
-        assertTrue(radii.all { it > 22f })
-        assertTrue(radii.zipWithNext().all { (left, right) -> right > left })
-
-        val point = orbitPoint(center, radii[3], Math.toRadians(137.0))
-        val distance = kotlin.math.hypot(
-            (point.x - center.x).toDouble(),
-            (point.y - center.y).toDouble(),
+    fun projectedCellGeometryFitsEveryVertexInsideTheDiagramBounds() {
+        val width = 320f
+        val height = 112f
+        val padding = 12f
+        val motifs = listOf(
+            LatticeMotif.CUBIC_LATTICE,
+            LatticeMotif.SIMPLE_CUBIC,
+            LatticeMotif.BODY_CENTERED,
+            LatticeMotif.FACE_CENTERED,
+            LatticeMotif.DIAMOND,
+            LatticeMotif.BODY_CENTERED_TETRAGONAL,
+            LatticeMotif.GENERIC_TETRAGONAL,
+            LatticeMotif.GENERIC_ORTHORHOMBIC,
+            LatticeMotif.RHOMBOHEDRAL,
+            LatticeMotif.GENERIC_MONOCLINIC,
+            LatticeMotif.GENERIC_TRICLINIC,
         )
-        assertEquals(radii[3].toDouble(), distance, 0.001)
+
+        motifs.forEach { motif ->
+            val geometry = projectedCellGeometry(motif, width, height, padding)
+            assertEquals("$motif should have eight cell vertices", 8, geometry.vertices.size)
+            assertTrue(
+                "$motif vertices must stay inside the canvas",
+                geometry.vertices.all { point ->
+                    point.x >= padding - 0.01f &&
+                        point.x <= width - padding + 0.01f &&
+                        point.y >= padding - 0.01f &&
+                        point.y <= height - padding + 0.01f
+                },
+            )
+            val interiorSamples = buildList {
+                for (x in 0..1) {
+                    for (y in 0..1) {
+                        for (z in 0..1) {
+                            add(geometry.pointAt(x.toFloat(), y.toFloat(), z.toFloat()))
+                        }
+                    }
+                }
+            }
+            assertTrue(
+                "$motif interpolation must remain inside the same bounds",
+                interiorSamples.all { point ->
+                    point.x >= padding - 0.01f &&
+                        point.x <= width - padding + 0.01f &&
+                        point.y >= padding - 0.01f &&
+                        point.y <= height - padding + 0.01f
+                },
+            )
+            val sitePoints = cubicLatticeSites(motif).map { site ->
+                geometry.pointAt(site.x, site.y, site.z)
+            }
+            assertTrue(
+                "$motif atomic sites must stay inside the same bounds",
+                sitePoints.all { point ->
+                    point.x >= padding - 0.01f &&
+                        point.x <= width - padding + 0.01f &&
+                        point.y >= padding - 0.01f &&
+                        point.y <= height - padding + 0.01f
+                },
+            )
+        }
+    }
+
+    @Test
+    fun pointFittingHandlesTinyAndDegenerateViewportsWithoutInvalidCoordinates() {
+        val singlePoint = fitProjectedPoints(
+            points = listOf(Offset(7f, 11f)),
+            canvasWidth = 0f,
+            canvasHeight = 0f,
+            padding = 20f,
+        )
+        assertEquals(1, singlePoint.points.size)
+        assertTrue(singlePoint.points.single().x.isFinite())
+        assertTrue(singlePoint.points.single().y.isFinite())
+
+        val regular = fitProjectedPoints(
+            points = listOf(
+                Offset(0f, 0f),
+                Offset(100f, 40f),
+            ),
+            canvasWidth = 200f,
+            canvasHeight = 80f,
+            padding = 10f,
+        )
+        assertTrue(regular.points.all { it.x.isFinite() && it.y.isFinite() })
+        assertTrue(regular.points.all { it.x in 10f..190f && it.y in 10f..70f })
+        assertEquals(1.5f, regular.scale, 0.001f)
+    }
+
+    @Test
+    fun visibleSpectrumMapsTheFull380To780NanometreRange() {
+        assertEquals(0f, visibleSpectrumFraction(380.0), 0.0001f)
+        assertEquals((370.0 / 400.0).toFloat(), visibleSpectrumFraction(750.0), 0.0001f)
+        assertEquals(1f, visibleSpectrumFraction(780.0), 0.0001f)
+        assertTrue(visibleSpectrumFraction(750.0) < visibleSpectrumFraction(780.0))
+
+        assertEquals(
+            listOf(380.0, 750.0, 780.0),
+            visibleSpectrumLines(
+                listOf(200.0, 380.0, 750.0, 780.0, 900.0, Double.NaN),
+            ),
+        )
+    }
+
+    @Test
+    fun crystalProjectionDistinguishesAtomicMotifsAxisOnlyAndUnsupportedStates() {
+        assertEquals(
+            CrystalProjectionMode.ATOMIC_MOTIF,
+            crystalProjectionMode(CrystalKind.CUBIC, LatticeMotif.FACE_CENTERED),
+        )
+        assertEquals(
+            CrystalProjectionMode.AXIS_ONLY,
+            crystalProjectionMode(CrystalKind.CUBIC, LatticeMotif.CUBIC_LATTICE),
+        )
+        assertEquals(
+            CrystalProjectionMode.UNSUPPORTED,
+            crystalProjectionMode(CrystalKind.UNKNOWN, LatticeMotif.GENERIC),
+        )
+    }
+
+    @Test
+    fun detailSectionOrderAndNavigatorTargetsRemainMonotonic() {
+        assertEquals(
+            listOf(
+                DetailSectionKey.ELECTRON,
+                DetailSectionKey.INSIGHT,
+                DetailSectionKey.COMPOUNDS,
+                DetailSectionKey.OVERVIEW,
+                DetailSectionKey.PROPERTIES,
+                DetailSectionKey.THERMODYNAMICS,
+                DetailSectionKey.ATOMIC,
+                DetailSectionKey.CRYSTAL,
+                DetailSectionKey.SPECTRUM,
+                DetailSectionKey.ELECTROMAGNETIC,
+                DetailSectionKey.MATERIAL,
+                DetailSectionKey.REACTIVITY,
+                DetailSectionKey.NUCLEAR,
+                DetailSectionKey.ISOTOPES,
+                DetailSectionKey.PREVALENCE,
+                DetailSectionKey.NOTES,
+                DetailSectionKey.SOURCES,
+            ),
+            DETAIL_SECTION_ORDER,
+        )
+        assertTrue(DETAIL_SECTION_ORDER.map { it.index }.zipWithNext().all { (a, b) -> a < b })
+
+        val noNotice = detailNavigatorTargets(hasPredictionNotice = false)
+        val withNotice = detailNavigatorTargets(hasPredictionNotice = true)
+        assertTrue(noNotice.zipWithNext().all { (a, b) -> a.itemIndex < b.itemIndex })
+        assertTrue(withNotice.zipWithNext().all { (a, b) -> a.itemIndex < b.itemIndex })
+        assertTrue(withNotice.first().itemIndex > noNotice.first().itemIndex)
+    }
+
+    @Test
+    fun detailInsetsKeepContentClearOfSystemBars() {
+        val statusBarInset = 28f
+        val navigationInset = 32f
+
+        assertTrue(detailHeroContentTopPaddingDp(statusBarInset) > statusBarInset)
+        assertTrue(
+            detailNavigationSafeBottomPaddingDp(navigationInset) > navigationInset,
+        )
     }
 }

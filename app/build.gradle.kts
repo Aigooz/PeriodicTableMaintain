@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.periodictable.maintain"
         minSdk = 23
         targetSdk = 36
-        versionCode = 4
-        versionName = "2.0.0"
+        versionCode = 5
+        versionName = "2.1.0"
         buildConfigField("String", "UPDATE_REPOSITORY_OWNER", "\"Aigooz\"")
         buildConfigField("String", "UPDATE_REPOSITORY_NAME", "\"PeriodicTableMaintain\"")
         buildConfigField(
@@ -39,6 +39,8 @@ android {
             "UPDATE_RELEASES_URL",
             "\"https://github.com/Aigooz/PeriodicTableMaintain/releases\"",
         )
+        buildConfigField("String", "UPDATE_LATEST_RELEASE_API_MIRROR", "\"\"")
+        buildConfigField("String", "UPDATE_MIRROR_HOST", "\"\"")
         buildConfigField("String", "UPDATE_MANIFEST_ASSET_NAME", "\"update.json\"")
         buildConfigField("String", "UPDATE_APK_ASSET_NAME", "\"periodic-table-maintain.apk\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -23,11 +23,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FilterAltOff
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -58,9 +61,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.periodictable.maintain.data.Element
+import io.github.periodictable.maintain.data.ElementCategory
 import io.github.periodictable.maintain.data.Isotope
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.math.abs
 
 enum class IsotopeStabilityFilter(
@@ -84,13 +90,30 @@ fun IsotopeSearchScreen(
     initialQuery: String = "",
     initialMassNumber: String = "",
     initialStabilityFilter: IsotopeStabilityFilter = IsotopeStabilityFilter.ALL,
+    dataLoadError: String? = null,
     onBack: () -> Unit = {},
     onIsotopeClick: (Isotope, Element) -> Unit = { _, _ -> },
 ) {
-    var query by rememberSaveable { mutableStateOf(initialQuery) }
-    var massNumberQuery by rememberSaveable { mutableStateOf(initialMassNumber.filterDigits()) }
-    var stabilityFilter by rememberSaveable { mutableStateOf(initialStabilityFilter) }
+    var query by rememberSaveable(key = ISOTOPE_QUERY_SAVE_KEY) {
+        mutableStateOf(initialQuery)
+    }
+    var massNumberQuery by rememberSaveable(key = ISOTOPE_MASS_SAVE_KEY) {
+        mutableStateOf(initialMassNumber.filterDigits())
+    }
+    var stabilityFilterName by rememberSaveable(key = ISOTOPE_STABILITY_SAVE_KEY) {
+        mutableStateOf(initialStabilityFilter.name)
+    }
+    var categoryFilterName by rememberSaveable(key = ISOTOPE_CATEGORY_SAVE_KEY) {
+        mutableStateOf<String?>(null)
+    }
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val stabilityFilter = IsotopeStabilityFilter.entries
+        .firstOrNull { it.name == stabilityFilterName }
+        ?: IsotopeStabilityFilter.ALL
+    val categoryFilter = categoryFilterName?.let { savedName ->
+        ElementCategory.entries.firstOrNull { it.name == savedName }
+    }
 
     val elementByNumber = remember(elements) {
         elements.associateBy { it.atomicNumber }
@@ -104,53 +127,39 @@ fun IsotopeSearchScreen(
             .distinctBy { it.elementNumber to it.nucleid }
             .toList()
     }
-    val normalizedQuery = query.trim().lowercase()
-    val normalizedMassNumber = massNumberQuery.trim()
+    val rawQuery = query
+    val rawMassNumber = massNumberQuery
+    val normalizedQuery = normalizeIsotopeSearchText(rawQuery)
+    val normalizedMassNumber = normalizeIsotopeMassNumber(rawMassNumber)
     val filtered = remember(
         allIsotopes,
         elementByNumber,
+        rawQuery,
         normalizedQuery,
+        rawMassNumber,
         normalizedMassNumber,
         stabilityFilter,
+        categoryFilter,
     ) {
-        allIsotopes
-            .asSequence()
-            .filter { isotope ->
-                when (stabilityFilter) {
-                    IsotopeStabilityFilter.ALL -> true
-                    IsotopeStabilityFilter.STABLE -> isotope.stable
-                    IsotopeStabilityFilter.UNSTABLE -> !isotope.stable
-                }
-            }
-            .filter { isotope ->
-                normalizedMassNumber.isEmpty() ||
-                    isotopeMassNumber(isotope)?.toString() == normalizedMassNumber
-            }
-            .filter { isotope ->
-                if (normalizedQuery.isEmpty()) {
-                    true
-                } else {
-                    val element = elementByNumber[isotope.elementNumber]
-                    isotopeMatchesQuery(isotope, element, normalizedQuery)
-                }
-            }
-            .sortedWith(
-                compareBy<Isotope>(
-                    { it.elementNumber },
-                    { isotopeMassNumber(it) ?: Int.MAX_VALUE },
-                    { it.nucleid },
-                ),
-            )
-            .toList()
+        filterIsotopeSearchResults(
+            isotopes = allIsotopes,
+            elementByNumber = elementByNumber,
+            query = rawQuery,
+            massNumberQuery = normalizedMassNumber,
+            stabilityFilter = stabilityFilter,
+            categoryFilter = categoryFilter,
+        )
     }
     val hasActiveFilters = query.isNotBlank() ||
         massNumberQuery.isNotBlank() ||
-        stabilityFilter != IsotopeStabilityFilter.ALL
+        stabilityFilter != IsotopeStabilityFilter.ALL ||
+        categoryFilter != null
 
     fun clearFilters() {
         query = ""
         massNumberQuery = ""
-        stabilityFilter = IsotopeStabilityFilter.ALL
+        stabilityFilterName = IsotopeStabilityFilter.ALL.name
+        categoryFilterName = null
     }
 
     Column(
@@ -238,8 +247,8 @@ fun IsotopeSearchScreen(
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("核素 / 元素名 / 符号") },
-                    placeholder = { Text("例如 H-2、碳、C、6") },
+                    label = { Text("元素名 / 符号 / 核素") },
+                    placeholder = { Text("例如 氢 2、H-2、hydrogen-2、H2") },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null)
                     },
@@ -278,7 +287,7 @@ fun IsotopeSearchScreen(
                         },
                         modifier = Modifier.width(150.dp),
                         singleLine = true,
-                        label = { Text("质量数") },
+                        label = { Text("质量数（可选）") },
                         placeholder = { Text("例如 14") },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number,
@@ -294,10 +303,51 @@ fun IsotopeSearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
+                        Box {
+                            FilterChip(
+                                selected = categoryFilter != null,
+                                onClick = { categoryMenuExpanded = true },
+                                label = {
+                                    Text(categoryFilter?.displayName ?: "全部类别")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.Category,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor =
+                                        MaterialTheme.colorScheme.tertiaryContainer,
+                                ),
+                            )
+                            DropdownMenu(
+                                expanded = categoryMenuExpanded,
+                                onDismissRequest = { categoryMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("全部类别") },
+                                    onClick = {
+                                        categoryFilterName = null
+                                        categoryMenuExpanded = false
+                                    },
+                                )
+                                ElementCategory.entries.forEach { category ->
+                                    DropdownMenuItem(
+                                        text = { Text(category.displayName) },
+                                        onClick = {
+                                            categoryFilterName = category.name
+                                            categoryMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
                         IsotopeStabilityFilter.entries.forEach { option ->
                             FilterChip(
                                 selected = stabilityFilter == option,
-                                onClick = { stabilityFilter = option },
+                                onClick = { stabilityFilterName = option.name },
                                 label = { Text(option.displayName) },
                                 leadingIcon = {
                                     if (option == IsotopeStabilityFilter.ALL) {
@@ -347,6 +397,7 @@ fun IsotopeSearchScreen(
             IsotopeEmptyState(
                 hasData = allIsotopes.isNotEmpty(),
                 hasFilters = hasActiveFilters,
+                loadError = dataLoadError,
                 onClearFilters = ::clearFilters,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -566,9 +617,15 @@ private fun StabilityBadge(stable: Boolean) {
 private fun IsotopeEmptyState(
     hasData: Boolean,
     hasFilters: Boolean,
+    loadError: String?,
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val copy = isotopeEmptyCopy(
+        hasData = hasData,
+        hasFilters = hasFilters,
+        loadError = loadError,
+    )
     Box(
         modifier = modifier.padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -596,16 +653,12 @@ private fun IsotopeEmptyState(
                 }
             }
             Text(
-                text = if (hasData) "没有匹配的核素" else "暂无可搜索的同位素",
+                text = copy.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = if (hasData) {
-                    "尝试放宽质量数、稳定性或元素查询条件。"
-                } else {
-                    "当前数据注入中没有同位素记录。"
-                },
+                text = copy.message,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(0.86f),
@@ -627,6 +680,18 @@ private fun IsotopeEmptyState(
 
 private val ColorStable = androidx.compose.ui.graphics.Color(0xFF23865B)
 private val ColorUnstable = androidx.compose.ui.graphics.Color(0xFFC35A28)
+private const val MAX_ATOMIC_NUMBER = 118
+private const val MIN_NAME_PREFIX_LENGTH = 2
+private const val ISOTOPE_QUERY_SAVE_KEY = "isotope_search_query_v1"
+private const val ISOTOPE_MASS_SAVE_KEY = "isotope_search_mass_v1"
+private const val ISOTOPE_STABILITY_SAVE_KEY = "isotope_search_stability_v1"
+private const val ISOTOPE_CATEGORY_SAVE_KEY = "isotope_search_category_v1"
+private val NUCLIDE_PATTERN = Regex("\\d+[a-z]?")
+private val IsotopeZeroWidthPattern = Regex("[\\u200B-\\u200D\\u2060\\uFEFF]")
+private val IsotopeDashPattern =
+    Regex("[-\\u2010-\\u2015\\u2043\\u2212\\u2E3A\\u2E3B\\uFE58\\uFE63\\uFF0D]")
+private val IsotopeWhitespacePattern =
+    Regex("[\\s\\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000]+")
 
 private fun isotopeMassNumber(isotope: Isotope): Int? =
     isotope.nucleid.takeWhile(Char::isDigit).toIntOrNull()
@@ -636,46 +701,201 @@ internal fun isotopeMatchesQuery(
     element: Element?,
     query: String,
 ): Boolean {
-    val normalized = query.trim().lowercase()
-    if (normalized.isEmpty()) return true
-    val searchText = isotopeSearchText(isotope, element).lowercase()
+    if (isBlankIsotopeSearch(query)) return true
+    val normalized = normalizeIsotopeSearchText(query)
+    if (normalized.isEmpty()) return false
 
-    val compactQuery = normalized.filter(Char::isLetterOrDigit)
+    // Bare numbers in the periodic-table range select an element; larger numbers select a nuclide.
+    val atomicNumberSelector = normalized.toIntOrNull()
+    if (atomicNumberSelector != null && atomicNumberSelector in 1..MAX_ATOMIC_NUMBER) {
+        return isotope.elementNumber == atomicNumberSelector ||
+            element?.atomicNumber == atomicNumberSelector
+    }
+
+    val nucleid = normalizeIsotopeSearchText(isotope.nucleid)
+    if (normalized.matches(NUCLIDE_PATTERN) && normalized == nucleid) {
+        return true
+    }
+
+    val compactQuery = normalized.replace(" ", "")
     if (compactQuery.isEmpty()) return false
 
-    val symbol = isotope.symbol.lowercase()
-    val massNumber = isotope.nucleid.lowercase()
-    val compactNuclide = compactQuery == "$symbol$massNumber" ||
-        compactQuery == "$massNumber$symbol"
-    if (compactNuclide) return true
-
-    if (normalized.any(Char::isLetter) && normalized.any(Char::isDigit)) return false
-    return searchText.contains(normalized)
+    val elementAliases = isotopeElementAliases(isotope, element)
+    elementAliases.forEach { alias ->
+        if (matchesCompleteNuclideNotation(normalized, compactQuery, alias.value, nucleid)) {
+            return true
+        }
+    }
+    elementAliases.forEach { alias ->
+        if (normalized == alias.value) {
+            return true
+        }
+        if (alias.allowsPrefix &&
+            normalized.length >= MIN_NAME_PREFIX_LENGTH &&
+            alias.value.startsWith(normalized)
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
-private fun isotopeSearchText(isotope: Isotope, element: Element?): String = buildString {
-    append(isotope.symbol)
-    append(' ')
-    append(isotope.nucleid)
-    append(' ')
-    append("${isotope.symbol}-${isotope.nucleid}")
-    append(' ')
-    append("${isotope.nucleid}${isotope.symbol}")
-    append(' ')
-    append("${isotope.symbol}${isotope.nucleid}")
-    append(' ')
-    append(isotope.elementNumber)
-    if (element != null) {
-        append(' ')
-        append(element.nameZh)
-        append(' ')
-        append(element.nameEn)
-        append(' ')
-        append(element.symbol)
-        append(' ')
-        append(element.atomicNumber)
+internal fun isotopeMatchesSearch(
+    isotope: Isotope,
+    element: Element?,
+    query: String,
+    massNumberQuery: String = "",
+): Boolean {
+    val normalizedMassNumber = normalizeIsotopeMassNumber(massNumberQuery)
+    if (normalizedMassNumber.isNotEmpty() &&
+        !isotopeMatchesMassNumber(isotope, normalizedMassNumber)
+    ) {
+        return false
+    }
+    return isotopeMatchesQuery(isotope, element, query)
+}
+
+internal data class IsotopeEmptyCopy(
+    val title: String,
+    val message: String,
+)
+
+internal fun isotopeEmptyCopy(
+    hasData: Boolean,
+    hasFilters: Boolean,
+    loadError: String? = null,
+): IsotopeEmptyCopy {
+    val normalizedLoadError = loadError?.trim()?.takeIf(String::isNotEmpty)
+    return when {
+        !hasData && normalizedLoadError != null -> IsotopeEmptyCopy(
+            title = "同位素数据加载失败",
+            message = "未能读取同位素数据：$normalizedLoadError。请稍后重试。",
+        )
+
+        !hasData -> IsotopeEmptyCopy(
+            title = "暂无可搜索的同位素",
+            message = "当前数据源没有可用的同位素记录。",
+        )
+
+        hasFilters -> IsotopeEmptyCopy(
+            title = "没有匹配的核素",
+            message = "可输入“氢 2”“H-2”“hydrogen-2”或“H2”；" +
+                "只输入元素名可查看该元素的全部核素。",
+        )
+
+        else -> IsotopeEmptyCopy(
+            title = "暂无可显示的核素",
+            message = "数据中没有可显示的核素记录。",
+        )
     }
 }
+
+internal fun isotopeMatchesStabilityFilter(
+    isotope: Isotope,
+    filter: IsotopeStabilityFilter,
+): Boolean = when (filter) {
+    IsotopeStabilityFilter.ALL -> true
+    IsotopeStabilityFilter.STABLE -> isotope.stable
+    IsotopeStabilityFilter.UNSTABLE -> !isotope.stable
+}
+
+internal fun filterIsotopeSearchResults(
+    isotopes: List<Isotope>,
+    elementByNumber: Map<Int, Element>,
+    query: String,
+    massNumberQuery: String,
+    stabilityFilter: IsotopeStabilityFilter,
+    categoryFilter: ElementCategory?,
+): List<Isotope> {
+    val normalizedMassNumber = normalizeIsotopeMassNumber(massNumberQuery)
+    return isotopes
+        .asSequence()
+        .filter { isotopeMatchesStabilityFilter(it, stabilityFilter) }
+        .filter { isotope ->
+            categoryFilter == null ||
+                elementByNumber[isotope.elementNumber]?.category == categoryFilter
+        }
+        .filter { isotope ->
+            isotopeMatchesSearch(
+                isotope = isotope,
+                element = elementByNumber[isotope.elementNumber],
+                query = query,
+                massNumberQuery = normalizedMassNumber,
+            )
+        }
+        .sortedWith(
+            compareBy<Isotope>(
+                { it.elementNumber },
+                { isotopeMassNumber(it) ?: Int.MAX_VALUE },
+                { it.nucleid },
+            ),
+        )
+        .toList()
+}
+
+private data class IsotopeElementAlias(
+    val value: String,
+    val allowsPrefix: Boolean,
+)
+
+private fun isotopeElementAliases(
+    isotope: Isotope,
+    element: Element?,
+): List<IsotopeElementAlias> = buildList {
+    add(IsotopeElementAlias(normalizeIsotopeSearchText(isotope.symbol), false))
+    if (element != null) {
+        add(IsotopeElementAlias(normalizeIsotopeSearchText(element.symbol), false))
+        add(IsotopeElementAlias(normalizeIsotopeSearchText(element.nameZh), true))
+        add(IsotopeElementAlias(normalizeIsotopeSearchText(element.nameEn), true))
+        add(IsotopeElementAlias(element.atomicNumber.toString(), false))
+    }
+}.filter { it.value.isNotEmpty() }
+    .distinctBy { it.value to it.allowsPrefix }
+
+private fun matchesCompleteNuclideNotation(
+    normalizedQuery: String,
+    compactQuery: String,
+    alias: String,
+    nucleid: String,
+): Boolean {
+    val compactAlias = alias.replace(" ", "")
+    val compactNucleid = nucleid.replace(" ", "")
+    if (compactQuery == compactAlias + compactNucleid ||
+        compactQuery == compactNucleid + compactAlias
+    ) {
+        return true
+    }
+    return normalizedQuery == "$alias $nucleid" ||
+        normalizedQuery == "$nucleid $alias"
+}
+
+private fun isotopeMatchesMassNumber(
+    isotope: Isotope,
+    normalizedMassNumber: String,
+): Boolean {
+    val massNumber = normalizedMassNumber.toIntOrNull()
+    if (massNumber != null) {
+        return isotopeMassNumber(isotope) == massNumber
+    }
+    return normalizeIsotopeSearchText(isotope.nucleid) == normalizedMassNumber
+}
+
+private fun normalizeIsotopeMassNumber(value: String): String =
+    normalizeIsotopeSearchText(value).replace(" ", "")
+
+private fun isBlankIsotopeSearch(value: String): Boolean =
+    Normalizer.normalize(value, Normalizer.Form.NFKC)
+        .replace(IsotopeZeroWidthPattern, "")
+        .replace(IsotopeWhitespacePattern, "")
+        .isEmpty()
+
+private fun normalizeIsotopeSearchText(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFKC)
+        .replace(IsotopeZeroWidthPattern, "")
+        .replace(IsotopeDashPattern, " ")
+        .replace(IsotopeWhitespacePattern, " ")
+        .trim()
+        .lowercase(Locale.ROOT)
 
 private fun isotopeMassLabel(isotope: Isotope): String =
     isotope.mass?.let(::formatIsotopeDecimal) ?: "—"

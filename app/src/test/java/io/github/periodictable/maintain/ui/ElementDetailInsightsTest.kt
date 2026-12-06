@@ -6,6 +6,7 @@ import io.github.periodictable.maintain.data.Element
 import io.github.periodictable.maintain.data.ElementCategory
 import io.github.periodictable.maintain.data.ElementExtendedProperties
 import io.github.periodictable.maintain.data.ElementJsonParser
+import io.github.periodictable.maintain.data.ElementProperties
 import io.github.periodictable.maintain.data.CompoundReferenceParser
 import io.github.periodictable.maintain.data.MolarMassCalculator
 import org.junit.Assert.assertEquals
@@ -57,9 +58,29 @@ class ElementDetailInsightsTest {
         val insight = buildElementInsight(iron, properties = null, extended = null)
 
         assertTrue(insight.shellSummary.contains("K:2"))
-        assertEquals("价电子与常见氧化态详见第 05、10 节", insight.valenceSummary)
+        assertEquals("价电子与常见氧化态暂无可靠数据", insight.valenceSummary)
         assertEquals("暂无可靠丰度数据", insight.abundanceSummary)
         assertEquals("暂无可靠晶体结构数据", insight.structureSummary)
+    }
+
+    @Test
+    fun insightUsesActualValenceElectronsAndReviewedOxidationStates() {
+        val iron = elements[3]
+        val insight = buildElementInsight(
+            iron,
+            properties = ElementProperties(
+                atomicNumber = 26,
+                oxidationStates = "+2, +3",
+            ),
+            extended = ElementExtendedProperties(
+                atomicNumber = 26,
+                symbol = "Fe",
+                name = "Iron",
+                valenceElectrons = 8,
+            ),
+        )
+
+        assertEquals("价电子 8 · 常见氧化态 +2, +3", insight.valenceSummary)
     }
 
     @Test

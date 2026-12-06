@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -29,7 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,7 +50,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +90,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.periodictable.maintain.data.Element
 import io.github.periodictable.maintain.data.ElementCategory
+import io.github.periodictable.maintain.data.ElementExtendedProperties
+import io.github.periodictable.maintain.data.ElementProperties
+import io.github.periodictable.maintain.data.ElementSortField
+import io.github.periodictable.maintain.data.sortElements
+import io.github.periodictable.maintain.data.subtitleFor
 import kotlin.math.roundToInt
 
 private val LocalPeriodicTableTextMeasurer =
@@ -112,13 +117,9 @@ fun AdvancedPeriodicTable(
     showControls: Boolean = true,
     onPreferencesChange: (PeriodicTablePreferences) -> Unit = {},
     metricValue: (Element, ElementCellMetric) -> String? = ::defaultMetricValue,
+    elementProperties: Map<Int, ElementProperties> = emptyMap(),
+    elementExtendedProperties: Map<Int, ElementExtendedProperties> = emptyMap(),
 ) {
-    val orderedElements = remember(elements) {
-        elements
-            .filter { it.atomicNumber in 1..118 }
-            .distinctBy { it.atomicNumber }
-    }
-    val atomicElements = remember(orderedElements) { orderedElements.sortedBy { it.atomicNumber } }
     var form by rememberSaveable {
         mutableStateOf(initialPreferences.normalized().form)
     }
@@ -172,10 +173,22 @@ fun AdvancedPeriodicTable(
         sortAscending = sortAscending,
         zoom = zoom,
     ).normalized()
-    androidx.compose.runtime.LaunchedEffect(initialPreferences.sortField) {
-        if (initialPreferences.sortField != null && form != PeriodicTableForm.LIST) {
-            form = PeriodicTableForm.LIST
-        }
+    val renderState = remember(
+        elements,
+        form,
+        sortField,
+        sortAscending,
+        elementProperties,
+        elementExtendedProperties,
+    ) {
+        periodicTableRenderState(
+            elements = elements,
+            form = form,
+            sortField = sortField,
+            sortAscending = sortAscending,
+            properties = elementProperties,
+            extendedProperties = elementExtendedProperties,
+        )
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
@@ -194,18 +207,12 @@ fun AdvancedPeriodicTable(
     }
 
     fun setZoom(value: Float) {
-        val next = value
-            .takeIf { it.isFinite() }
-            ?.coerceIn(PeriodicTablePreferences.MIN_ZOOM, PeriodicTablePreferences.MAX_ZOOM)
-            ?: PeriodicTablePreferences.DEFAULT_ZOOM
+        val next = normalizedPeriodicTableZoom(value)
         zoom = next
     }
 
     fun persistZoom(value: Float) {
-        val next = value
-            .takeIf { it.isFinite() }
-            ?.coerceIn(PeriodicTablePreferences.MIN_ZOOM, PeriodicTablePreferences.MAX_ZOOM)
-            ?: PeriodicTablePreferences.DEFAULT_ZOOM
+        val next = normalizedPeriodicTableZoom(value)
         zoom = next
         onPreferencesChange(preferences.copy(zoom = next).normalized())
     }
@@ -263,26 +270,30 @@ fun AdvancedPeriodicTable(
                     .fillMaxWidth()
                     .clipToBounds(),
             ) {
-                when (form) {
-                    PeriodicTableForm.LIST -> ListPeriodicTable(
-                        elements = elements
-                            .filter { it.atomicNumber in 1..118 }
-                            .distinctBy { it.atomicNumber },
-                        onElementClick = onElementClick,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    else -> {
-                        ZoomableTableCanvas(
+                ZoomableTableCanvas(
+                    form = form,
+                    resetToken = resetTokens[form] ?: 0,
+                    zoom = zoom,
+                    onZoomSettled = ::persistZoom,
+                    modifier = Modifier.fillMaxSize(),
+                ) { availableWidth, availableHeight ->
+                    if (renderState.contentMode == PeriodicTableContentMode.RANKED_ORDER) {
+                        RankedPeriodicTableLayout(
+                            elements = renderState.elements,
                             form = form,
-                            resetToken = resetTokens[form] ?: 0,
-                            zoom = zoom,
-                            onZoomSettled = ::persistZoom,
+                            sortField = sortField,
+                            sortAscending = sortAscending,
+                            metric = cellMetric,
+                            metricValue = metricValue,
+                            properties = elementProperties,
+                            extendedProperties = elementExtendedProperties,
+                            onElementClick = onElementClick,
                             modifier = Modifier.fillMaxSize(),
-                        ) { availableWidth, availableHeight ->
-                            when (form) {
-                                PeriodicTableForm.IUPAC -> IupacTableLayout(
-                                    elements = atomicElements,
+                        )
+                    } else {
+                        when (form) {
+                            PeriodicTableForm.IUPAC -> IupacTableLayout(
+                                    elements = renderState.elements,
                                     metric = cellMetric,
                                     onElementClick = onElementClick,
                                     lanthanidesExpanded = lanthanidesExpanded,
@@ -308,8 +319,8 @@ fun AdvancedPeriodicTable(
                                     metricValue = metricValue,
                                 )
 
-                                PeriodicTableForm.SHORT -> ShortFormTableLayout(
-                                    elements = atomicElements,
+                            PeriodicTableForm.SHORT -> ShortFormTableLayout(
+                                    elements = renderState.elements,
                                     metric = cellMetric,
                                     onElementClick = onElementClick,
                                     lanthanidesExpanded = lanthanidesExpanded,
@@ -335,8 +346,8 @@ fun AdvancedPeriodicTable(
                                     metricValue = metricValue,
                                 )
 
-                                PeriodicTableForm.GROUPED -> GroupedPeriodicTableLayout(
-                                    elements = atomicElements,
+                            PeriodicTableForm.GROUPED -> GroupedPeriodicTableLayout(
+                                    elements = renderState.elements,
                                     metric = cellMetric,
                                     onElementClick = onElementClick,
                                     lanthanidesExpanded = lanthanidesExpanded,
@@ -362,8 +373,7 @@ fun AdvancedPeriodicTable(
                                     metricValue = metricValue,
                                 )
 
-                                PeriodicTableForm.LIST -> Unit
-                            }
+                            PeriodicTableForm.LIST -> Unit
                         }
                     }
                 }
@@ -371,6 +381,57 @@ fun AdvancedPeriodicTable(
         }
         }
     }
+}
+
+internal enum class PeriodicTableContentMode {
+    POSITIONED_GRID,
+    RANKED_ORDER,
+}
+
+internal data class PeriodicTableRenderState(
+    val form: PeriodicTableForm,
+    val contentMode: PeriodicTableContentMode,
+    val elements: List<Element>,
+    val sortField: ElementSortField?,
+)
+
+/**
+ * Grid coordinates are only truthful for atomic-number order. Any scientific
+ * sort therefore renders an explicit ranked sequence instead of relabelling a
+ * position-preserving grid as sorted.
+ */
+internal fun periodicTableRenderState(
+    elements: List<Element>,
+    form: PeriodicTableForm,
+    sortField: ElementSortField?,
+    sortAscending: Boolean,
+    properties: Map<Int, ElementProperties>,
+    extendedProperties: Map<Int, ElementExtendedProperties>,
+): PeriodicTableRenderState {
+    val distinctElements = elements
+        .filter { it.atomicNumber in 1..118 }
+        .distinctBy { it.atomicNumber }
+    val orderedElements = if (sortField == null) {
+        distinctElements.sortedBy { it.atomicNumber }
+    } else {
+        sortElements(
+            elements = distinctElements,
+            properties = properties,
+            extendedProperties = extendedProperties,
+            field = sortField,
+            ascending = sortAscending,
+        )
+    }
+    return PeriodicTableRenderState(
+        form = form,
+        contentMode = if (sortField != null || form == PeriodicTableForm.LIST) {
+            PeriodicTableContentMode.RANKED_ORDER
+        } else {
+            PeriodicTableContentMode.POSITIONED_GRID
+        },
+        elements = orderedElements,
+        sortField = sortField,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -569,8 +630,6 @@ internal fun ZoomableTableCanvas(
         }
         var translationX by remember(form) { mutableFloatStateOf(0f) }
         var translationY by remember(form) { mutableFloatStateOf(0f) }
-        var lastTapPosition by remember(form) { mutableStateOf<Offset?>(null) }
-        var lastTapAt by remember(form) { mutableLongStateOf(0L) }
 
         fun clampTranslation() {
             val viewportWidth = with(density) { safeWidth.toPx() }
@@ -590,10 +649,10 @@ internal fun ZoomableTableCanvas(
                 translationX = 0f
                 translationY = 0f
             } else {
-                scale = 1f
+                scale = PeriodicTablePreferences.DEFAULT_ZOOM
                 translationX = 0f
                 translationY = 0f
-                onZoomSettled(1f)
+                onZoomSettled(PeriodicTablePreferences.DEFAULT_ZOOM)
             }
         }
         androidx.compose.runtime.LaunchedEffect(zoom) {
@@ -617,27 +676,15 @@ internal fun ZoomableTableCanvas(
                 }
                 .pointerInput(form, safeWidth, safeHeight) {
                     awaitEachGesture {
-                        val firstDown = awaitFirstDown(
+                        awaitFirstDown(
                             requireUnconsumed = false,
                             pass = PointerEventPass.Initial,
                         )
                         var zooming = false
-                        var maximumTravel = 0f
-                        var lastEventTime = firstDown.uptimeMillis
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.size >= 2) zooming = true
-                            lastEventTime = event.changes.maxOfOrNull { it.uptimeMillis }
-                                ?: lastEventTime
-                            if (!zooming) {
-                                pressed.forEach { change ->
-                                    maximumTravel = maxOf(
-                                        maximumTravel,
-                                        (change.position - firstDown.position).getDistance(),
-                                    )
-                                }
-                            }
                             if (zooming) {
                                 if (pressed.size < 2) break
                                 val gestureZoom = event.calculateZoom()
@@ -668,28 +715,6 @@ internal fun ZoomableTableCanvas(
                         if (zooming) {
                             onZoomSettled(scale)
                         }
-                        if (!zooming && maximumTravel <= viewConfiguration.touchSlop) {
-                            val previousTap = lastTapPosition
-                            val isDoubleTap = previousTap != null &&
-                                lastEventTime - lastTapAt <=
-                                viewConfiguration.doubleTapTimeoutMillis &&
-                                (firstDown.position - previousTap).getDistance() <=
-                                viewConfiguration.touchSlop * 2f
-                            if (isDoubleTap) {
-                                scale = 1f
-                                translationX = 0f
-                                translationY = 0f
-                                onZoomSettled(1f)
-                                lastTapPosition = null
-                                lastTapAt = 0L
-                            } else {
-                                lastTapPosition = firstDown.position
-                                lastTapAt = lastEventTime
-                            }
-                        } else {
-                            lastTapPosition = null
-                            lastTapAt = 0L
-                        }
                     }
                 },
         ) {
@@ -714,19 +739,48 @@ internal fun ZoomableTableCanvas(
             }
         }
 
-        if (scale > 1.02f) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp),
-                color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.84f),
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                shape = RoundedCornerShape(6.dp),
+        val zoomPercent = (scale * 100).roundToInt()
+        val atDefaultZoom = kotlin.math.abs(
+            scale - PeriodicTablePreferences.DEFAULT_ZOOM,
+        ) < 0.01f
+        Surface(
+            onClick = {
+                scale = PeriodicTablePreferences.DEFAULT_ZOOM
+                translationX = 0f
+                translationY = 0f
+                onZoomSettled(PeriodicTablePreferences.DEFAULT_ZOOM)
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(7.dp)
+                .semantics {
+                    contentDescription = "复位周期表缩放，当前 $zoomPercent%"
+                    stateDescription = "双指捏合缩放，轻点此提示复位"
+                },
+            color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.80f),
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shape = RoundedCornerShape(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (!atDefaultZoom) {
+                    Icon(
+                        Icons.Default.RestartAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
                 Text(
-                    text = "双指移动 · ${(scale * 100).roundToInt()}%",
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    text = if (atDefaultZoom) {
+                        "双指缩放 · 点此复位"
+                    } else {
+                        "复位 · $zoomPercent%"
+                    },
                     style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
                 )
             }
         }
@@ -753,7 +807,8 @@ internal fun IupacTableLayout(
     // Keep the table legible at its default scale. The viewport scrolls and
     // the surrounding canvas handles pinch zoom, so fitting 18 columns into a
     // phone width would make symbols unreadably small.
-    val cellWidth = 68.dp
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.75f)
+    val cellWidth = (66f + (fontScale - 1f) * 18f).dp
 
     val baseRows = remember(elements) {
         arrayOfNulls<Element>(18 * 7).also { rows ->
@@ -771,7 +826,7 @@ internal fun IupacTableLayout(
         }
 
     val actualCellWidth = cellWidth
-    val rowHeight = 56.dp
+    val rowHeight = (54f + (fontScale - 1f) * 14f).dp
     val tableWidth = actualCellWidth * 18 + horizontalGap * 17
     val horizontalScroll = rememberScrollState()
 
@@ -1215,8 +1270,15 @@ private fun ShortFormTableLayout(
     val horizontalScroll = rememberScrollState()
     val verticalScroll = rememberScrollState()
     val byNumber = remember(elements) { elements.associateBy { it.atomicNumber } }
-    val cellWidth = compactShortCellWidth(availableWidth)
-    val cellHeight = compactTableRowHeight(cellWidth)
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+    val cellWidth = compactShortCellWidth(
+        availableWidth = availableWidth,
+        fontScale = fontScale,
+    ).coerceAtLeast((42f * fontScale).dp)
+    val cellHeight = maxOf(
+        compactTableRowHeight(cellWidth),
+        (52f + (fontScale - 1f) * 8f).dp,
+    )
     val columnLabelWidth = (cellWidth * 0.62f).coerceIn(20.dp, 34.dp)
     val horizontalGap = 2.dp
     val verticalGap = 2.dp
@@ -1379,10 +1441,13 @@ private fun ShortFormGridRow(
     }
 }
 
-internal fun compactShortCellWidth(availableWidth: Dp): Dp =
+internal fun compactShortCellWidth(
+    availableWidth: Dp,
+    fontScale: Float = 1f,
+): Dp =
     (availableWidth.value / (SHORT_FORM_COLUMNS + 1.35f))
-        .coerceAtLeast(20f)
-        .coerceAtMost(64f)
+        .coerceAtLeast(20f * fontScale.coerceIn(1f, 1.6f))
+        .coerceAtMost(64f * fontScale.coerceIn(1f, 1.6f))
         .dp
 
 @Composable
@@ -1503,10 +1568,15 @@ private fun GroupedPeriodicTableLayout(
     val scroll = rememberScrollState()
     val byColumn = remember(mainElements) { mainElements.groupBy { it.group ?: 0 } }
     val columnCount = 18
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+    val minimumCellWidth = (38f + (fontScale - 1f) * 12f).dp
     val cellWidth = (
         availableWidth.value / columnCount - 6f
-    ).coerceIn(38f, 60f).dp
-    val cellHeight = (cellWidth * 1.14f).coerceIn(46.dp, 62.dp)
+    ).coerceIn(minimumCellWidth.value, 60f + (fontScale - 1f) * 8f).dp
+    val cellHeight = (cellWidth * 1.14f).coerceIn(
+        52.dp + ((fontScale - 1f) * 5f).dp,
+        62.dp + ((fontScale - 1f) * 8f).dp,
+    )
 
     Column(
         modifier = Modifier
@@ -1544,15 +1614,7 @@ private fun GroupedPeriodicTableLayout(
                                     modifier = Modifier.size(cellWidth, cellHeight),
                                 )
                             } else {
-                                Spacer(
-                                modifier = Modifier
-                                    .size(cellWidth, cellHeight)
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                            .copy(alpha = 0.12f),
-                                        RoundedCornerShape(4.dp),
-                                    ),
-                                )
+                                Spacer(modifier = Modifier.size(cellWidth, cellHeight))
                             }
                         } else {
                             PeriodicElementCell(
@@ -1655,82 +1717,184 @@ private fun SeriesGroupedBlock(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ListPeriodicTable(
+private fun RankedPeriodicTableLayout(
     elements: List<Element>,
+    form: PeriodicTableForm,
+    sortField: ElementSortField?,
+    sortAscending: Boolean,
+    metric: ElementCellMetric,
+    metricValue: (Element, ElementCellMetric) -> String?,
+    properties: Map<Int, ElementProperties>,
+    extendedProperties: Map<Int, ElementExtendedProperties>,
     onElementClick: (Element) -> Unit,
     modifier: Modifier,
 ) {
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     LazyColumn(
         modifier = modifier,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            horizontal = 10.dp,
-            vertical = 8.dp,
+            start = 8.dp,
+            top = 4.dp,
+            end = 8.dp,
+            bottom = 8.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(
-            items = elements,
-            key = { it.atomicNumber },
-        ) { element ->
-            Surface(
+        item(key = "ranked-header") {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(7.dp))
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (sortField == null) "原子序数列表" else "属性排序结果",
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "${form.displayName} · ${elements.size} 个元素",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = if (sortField == null) {
+                        "1–118"
+                    } else {
+                        "${sortField.shortName} · ${if (sortAscending) "升序" else "降序"}"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
+            }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.64f),
+            )
+        }
+        itemsIndexed(
+            items = elements,
+            key = { _, element -> element.atomicNumber },
+        ) { index, element ->
+            val accent = if (element.category == ElementCategory.UNKNOWN) {
+                MaterialTheme.colorScheme.outline
+            } else {
+                element.category.color
+            }
+            val sortValue = sortField?.subtitleFor(
+                element = element,
+                properties = properties[element.atomicNumber],
+                extended = extendedProperties[element.atomicNumber],
+            )
+            val metricText = metricValue(element, metric)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && it != "—" }
+            val secondary = buildList {
+                add(element.category.shortLabel)
+                if (metric != ElementCellMetric.NONE && metricText != null) {
+                    add("${metric.shortName} $metricText")
+                } else {
+                    add(element.atomicMassDisplay)
+                }
+            }.joinToString(" · ")
+            val rank = index + 1
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
                     .combinedClickable(
                         role = Role.Button,
                         onClickLabel = "打开${element.nameZh}详情",
                         onClick = { onElementClick(element) },
-                    ),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(7.dp),
+                    )
+                    .semantics(mergeDescendants = true) {
+                        contentDescription =
+                            "第 $rank 位，${element.atomicNumber}，${element.nameZh}，${element.symbol}"
+                        stateDescription = buildString {
+                            append(if (sortField == null) "原子序数" else sortField.displayName)
+                            append(" ")
+                            append(if (sortAscending) "升序" else "降序")
+                            sortValue?.let {
+                                append("，$it")
+                            }
+                        }
+                    },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 5.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        element.atomicNumber.toString(),
-                        modifier = Modifier.width(28.dp),
+                        text = "#$rank",
+                        modifier = Modifier.width(34.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End,
+                        maxLines = 1,
                     )
-                    Surface(
-                        modifier = Modifier.size(36.dp),
-                        shape = RoundedCornerShape(5.dp),
-                        color = element.category.color.copy(alpha = 0.16f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            0.8.dp,
-                            element.category.color.copy(alpha = 0.5f),
-                        ),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                element.symbol,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                    Box(
+                        modifier = Modifier
+                            .size(width = 42.dp, height = 38.dp)
+                            .background(
+                                accent.copy(alpha = if (darkSurface) 0.18f else 0.10f),
+                                RoundedCornerShape(5.dp),
                             )
-                        }
+                            .border(
+                                width = 0.75.dp,
+                                color = accent.copy(alpha = 0.58f),
+                                shape = RoundedCornerShape(5.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = element.symbol,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            element.nameZh,
+                            text = "${element.atomicNumber} · ${element.nameZh}",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "${element.category.displayName} · ${element.blockDisplay} · " +
-                                element.atomicMassDisplay,
+                            text = secondary,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Text(
+                        text = sortValue ?: element.atomicMassDisplay,
+                        modifier = Modifier.widthIn(max = 112.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.End,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = accent.copy(alpha = 0.52f),
+                )
             }
         }
     }

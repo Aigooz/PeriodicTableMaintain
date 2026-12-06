@@ -16,8 +16,8 @@
 - 清洗后的 3385 条同位素数据展示与跨元素同位素搜索，以及普通桌面 Widget。
 - 112 条按 14 类组织的教学反应样本和任意合法化学方程式配平器；配平器只核对用户给定方程的元素与电荷守恒，不推断产物、条件、机理或产率。术语词典覆盖原子分子、化学键、热力学、电化学、有机与分析化学。
 - 15 张交互式实用参考表：电负性、第一电离能、电子排布、元素发射光谱、酸碱指示剂、定性检验、溶解性矩阵、烷烃、多环芳烃、标准电极电位、标准还原半反应序、元素级中子截面（条件未区分）、普适常数、分子电偶极矩和元素密度概览；另有独立的化学术语词典。
-- 核心浏览与数据依赖本地 assets；只有用户主动检查更新时才访问固定 GitHub Releases。
-- 软件内更新支持检查版本、手动下载、完整大小/SHA-256 校验和调用 Android 系统安装器。
+- 核心浏览与数据依赖本地 assets；更新检查会访问固定 GitHub Releases，另可按 `update.json` 中声明的 HTTPS 镜像尝试下载 APK。
+- 软件内更新支持自动/手动检查版本、镜像与 GitHub 回退下载、完整大小/SHA-256 校验和调用 Android 系统安装器。
 - APK 随包附带 `DATA_SOURCES.md`、`THIRD_PARTY_NOTICES.md` 和 `ISOTOPE_AUDIT.md`，可在“关于与隐私”中阅读。
 
 维护版不是原 APK 的无损全功能复刻。原应用的远程 locale split、Firebase 分析及其他未公开授权内容没有移植。反应库是经过追溯的常用教学子集，不是对所有有机与无机反应的穷举；应用提供通用配平器处理用户输入的合法方程式。远程图片管线改为离线图片资产；原 APK 的无授权晶体动画素材没有直接复制，维护版只对来源明确且结构原型可核验的晶胞绘制示意。
@@ -30,7 +30,13 @@
 - 最新 Release API：`https://api.github.com/repos/Aigooz/PeriodicTableMaintain/releases/latest`
 - Release 资产：`update.json` 与 `periodic-table-maintain-debug.apk`
 
-用户在“关于与隐私”中主动点击“检查更新”后，应用读取最新非草稿、非预发布 Release，按 `versionCode` 判断版本。下载阶段不设置人为 APK 大小上限、总下载时限、超时竞速或速度淘汰阈值；对至少 4 MiB 且服务器支持字节范围的 APK 使用 4 路 HTTP Range 并行下载，任一并行链路真实失败时清理进度并顺序重试。只会在网络、磁盘、校验、用户取消或系统安装器等真实失败条件下停止。APK 完整落盘后先核对资产名、精确字节数和 SHA-256，再读取 APK 本体的实际包名、`versionCode`、`versionName` 和签名证书集合；全部匹配后才交给系统安装器，由 Android 再执行一次签名和升级校验。
+当前应用会在启动约 1.2 秒后检查更新；如果上次成功检查距今不足 24 小时，则跳过。用户也可在“关于与隐私”中主动点击“检查更新”。自动检查失败时不会弹出下载页，手动检查失败会显示具体原因。检查阶段读取最新非草稿、非预发布 Release 和 `update.json`，按 `versionCode` 判断是否有新版本；`2.0.0-debug` 的 versionCode 4 能发现并下载 versionCode 5 的 `2.1.0-debug`。
+
+`update.json` 可选择提供 `downloadMirrorUrl`（单个字符串）或 `downloadMirrorUrls`（字符串数组）。镜像必须是非 GitHub 的公开 DNS 域名、HTTPS、默认 443 端口，且不得包含用户信息、查询参数或片段；如构建配置了 `UPDATE_MIRROR_HOST`，镜像域名还必须与其完全一致。下载顺序是清单中的镜像、GitHub Release 资产、GitHub API 资产回退；重定向同样受 GitHub 和本次已验证镜像主机限制。仓库不内置任何第三方镜像地址。
+
+下载阶段不设置人为 APK 大小上限、总下载时限、超时竞速或速度淘汰阈值；对至少 4 MiB 且服务器支持字节范围的 APK 使用 4 路 HTTP Range 并行下载，任一并行链路真实失败时清理进度并顺序重试。镜像失败会继续尝试下一个来源。APK 完整落盘后先核对资产名、精确字节数和 SHA-256，再读取 APK 本体的实际包名、`versionCode`、`versionName` 和签名证书集合；全部匹配后才交给系统安装器，由 Android 再执行一次签名和升级校验。
+
+清单 `schemaVersion` 仍为 1。新客户端把缺失 `schemaVersion` 的旧清单视为 schema 1，未知字段忽略，因此当前清单新增可选镜像字段不会影响 versionCode 4 的旧客户端。
 
 首次从 `1.0.0-debug` 升级需要手动安装一次带更新入口的 `1.1.1-debug`。从该版本起，后续同包名、同签名 Debug 测试包可在应用内更新。不同 Debug 证书仍会被 Android 拒绝覆盖安装。
 
@@ -56,9 +62,10 @@ python -B .\scripts\convert_legacy_notes.py `
 
 - Debug 包名：`io.github.periodictable.maintain.debug`
 - 源码中的发布包名：`io.github.periodictable.maintain`
-- 当前 Debug 版本：`4 / 2.0.0-debug`
+- 当前 Debug 版本：`5 / 2.1.0-debug`
 - 当前交付物是 **Debug 签名**，只用于本地评审和测试。
 - 它使用独立签名、独立包名，不能覆盖安装、升级或以原 `august.mendeleev.pro` 身份发布。
+- 不同机器或 CI 生成的 Debug 证书可能不同；只有同一证书签出的 `.debug` 包才能覆盖升级。
 - 若要正式发布，需要在安全环境中配置独立 release keystore，并重新做发布门禁检查；不得把 Debug 证书当正式证书。
 - 公开 GitHub Release 目前只发布明确标注的 Debug 测试包；仓库未声明项目许可证，不能把源码默认视为开源许可授权。
 
@@ -111,18 +118,22 @@ Debug 产物静态门禁：
 ```powershell
 .\scripts\create-update-manifest.ps1 `
   -ApkPath .\dist\periodic-table-maintain-debug.apk `
-  -VersionCode 4 `
-  -VersionName 2.0.0-debug `
-  -ReleaseNotesPath .\release-notes\v2.0.0.md
+  -VersionCode 5 `
+  -VersionName 2.1.0-debug `
+  -ReleaseNotesPath .\release-notes\v2.1.0.md
 
-.\scripts\publish-github-release.ps1 `
-  -Tag v2.0.0 `
-  -VersionCode 4 `
-  -VersionName 2.0.0-debug `
+.\scripts\publish-release-safe.ps1 `
+  -Tag v2.1.0 `
+  -VersionCode 5 `
+  -VersionName 2.1.0-debug `
+  -Mode Debug `
   -ApkPath .\dist\periodic-table-maintain-debug.apk `
-  -ReleaseNotesPath .\release-notes\v2.0.0.md `
-  -ExpectedSignerSha256 "<current-debug-certificate-sha256>"
+  -ReleaseNotesPath .\release-notes\v2.1.0.md `
+  -ExpectedSignerSha256 $env:DEBUG_CERT_SHA256 `
+  -DryRun
 ```
+
+安全发布脚本要求工作树干净、标签已存在并指向当前 `HEAD`、APK/清单/版本/包名/证书逐项一致。先执行 `-DryRun`；只有门禁全部通过后才移除该参数。生产发布必须使用 `-Mode Release` 和 release 证书，不能复用 Debug 签名。详细流程见 [docs/release-delivery.md](docs/release-delivery.md)。
 
 ## 原始 APK 的边界
 

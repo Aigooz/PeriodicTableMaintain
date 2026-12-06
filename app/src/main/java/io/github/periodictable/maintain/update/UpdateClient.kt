@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.storage.StorageManager
 import com.google.gson.JsonParser
+import io.github.periodictable.maintain.BuildConfig
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -27,6 +28,9 @@ class UpdateClient(
     private val applicationId: String,
     private val manifestAssetName: String,
     private val apkAssetName: String,
+    private val mirrorReleaseApi: String = BuildConfig.UPDATE_LATEST_RELEASE_API_MIRROR,
+    private val trustedMirrorHost: String = BuildConfig.UPDATE_MIRROR_HOST,
+    private val fallbackReleasePageUrl: String = BuildConfig.UPDATE_RELEASES_URL,
 ) {
     private val activeDownloadConnections =
         Collections.synchronizedSet(mutableSetOf<HttpURLConnection>())
@@ -47,24 +51,108 @@ class UpdateClient(
     }
 
     fun checkForUpdate(): ReleaseLookupResult {
-        val releaseJson = requestText(
-            url = latestReleaseApi,
-            accept = "application/vnd.github+json",
-            description = "检查 GitHub Release",
+        GitHubUpdateUrls.validateReleasePage(fallbackReleasePageUrl, "GitHub 发布页")
+        val sourcePlan = GitHubUpdateUrls.updateMetadataSourcePlan(
+            primaryUrl = latestReleaseApi,
+            mirrorUrl = mirrorReleaseApi,
+            trustedMirrorHost = trustedMirrorHost,
         )
-        val release = GitHubReleaseParser.parseRelease(releaseJson)
-        val manifestAsset = GitHubReleaseParser.asset(release, manifestAssetName)
-        val manifestJson = requestText(
-            url = manifestAsset.downloadUrl,
-            accept = "application/octet-stream",
-            description = "读取更新清单",
-        )
-        return GitHubReleaseParser.resolveRelease(
-            release = release,
-            manifestJson = manifestJson,
-            currentVersionCode = currentVersionCode,
-            applicationId = applicationId,
-            apkAssetName = apkAssetName,
+        val failures = mutableListOf<Exception>()
+        var schemaFailure: UpdateSchemaException? = null
+        var available: ReleaseLookupResult.UpdateAvailable? = null
+        var upToDate: ReleaseLookupResult.UpToDate? = null
+
+        sourcePlan.forEach { sourceUrl ->
+            try {
+                val releaseJson = requestText(
+                    url = sourceUrl,
+                    accept = "application/vnd.github+json",
+                    description = "检查 GitHub Release",
+                    cacheKey = metadataCacheKey("release-api", sourceUrl),
+                )
+                val release = GitHubReleaseParser.parseRelease(releaseJson, trustedMirrorHost)
+                val manifestAsset = GitHubReleaseParser.asset(release, manifestAssetName)
+                val manifestFailures = mutableListOf<Exception>()
+                val manifestJson = GitHubUpdateUrls
+                    .assetDownloadUrlPlan(manifestAsset, trustedMirrorHost)
+                    .firstNotNullOfOrNull { manifestUrl ->
+                        try {
+                            requestText(
+                                url = manifestUrl,
+                                accept = "application/octet-stream",
+                                description = "读取更新清单",
+                                cacheKey = metadataCacheKey(
+                                    "update-manifest",
+                                    manifestUrl,
+                                ),
+                            )
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            manifestFailures += error
+                            null
+                        }
+                    }
+                    ?: throw UpdateException(
+                        "无法读取更新清单：" + manifestFailures
+                            .mapNotNull { it.message?.takeIf(String::isNotBlank) }
+                            .distinct()
+                            .joinToString("；")
+                            .ifBlank { "下载源均不可用" },
+                        manifestFailures.lastOrNull(),
+                    )
+                when (
+                    val result = GitHubReleaseParser.resolveRelease(
+                        release = release,
+                        manifestJson = manifestJson,
+                        currentVersionCode = currentVersionCode,
+                        applicationId = applicationId,
+                        apkAssetName = apkAssetName,
+                        trustedMirrorHost = trustedMirrorHost,
+                    )
+                ) {
+                    is ReleaseLookupResult.UpdateAvailable -> {
+                        if (
+                            available == null ||
+                            result.manifest.versionCode > available!!.manifest.versionCode
+                        ) {
+                            available = result
+                        }
+                    }
+                    is ReleaseLookupResult.UpToDate -> {
+                        if (upToDate == null) upToDate = result
+                    }
+                }
+            } catch (error: UpdateSchemaException) {
+                schemaFailure = error
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failures += error
+            }
+        }
+
+        available?.let { return it }
+        upToDate?.let { return it }
+        schemaFailure?.let { throw it }
+        val failureDetail = failures
+            .mapNotNull { it.message?.takeIf { message -> message.isNotBlank() } }
+            .distinct()
+            .take(3)
+            .joinToString("；")
+        val message = buildString {
+            append("检查更新失败，已尝试所有可信源。")
+            if (failureDetail.isNotBlank()) {
+                append("原因：")
+                append(failureDetail)
+                append("。")
+            }
+            append("请检查网络，或打开 GitHub 发布页手动下载：")
+            append(fallbackReleasePageUrl)
+        }
+        throw UpdateException(
+            message,
+            failures.firstOrNull(),
         )
     }
 
@@ -101,7 +189,7 @@ class UpdateClient(
         }
         val previousStaleFiles = updatesDirectory.listFiles()
             .orEmpty()
-            .filter { it.name != finalFile.name }
+            .filter { it.isFile && it.name != finalFile.name }
         previousStaleFiles.forEach { it.delete() }
 
         try {
@@ -124,44 +212,82 @@ class UpdateClient(
                 }
             }
 
-            val useParallelRanges = shouldUseParallelRanges(
-                apkByteSize = manifest.apkByteSize,
-                serverSupportsRanges = supportsByteRanges(asset.downloadUrl, requestEpoch),
+            val allowedMirrorHosts = GitHubUpdateUrls.downloadMirrorHosts(
+                downloadMirrorUrls = manifest.downloadMirrorUrls,
+                trustedMirrorHost = trustedMirrorHost,
             )
-            if (useParallelRanges) {
+            val downloadUrls = GitHubUpdateUrls.assetDownloadUrlPlan(
+                asset = asset,
+                trustedMirrorHost = trustedMirrorHost,
+                downloadMirrorUrls = manifest.downloadMirrorUrls,
+            )
+            var downloadFailure: Exception? = null
+            for (sourceUrl in downloadUrls) {
                 try {
-                    downloadParallel(
-                        url = asset.downloadUrl,
-                        destination = partialFile,
-                        totalBytes = manifest.apkByteSize,
-                        requestEpoch = requestEpoch,
-                        downloaded = downloaded,
-                        reportProgress = ::reportProgress,
+                    ensureDownloadActive(requestEpoch)
+                    partialFile.delete()
+                    downloaded.set(0L)
+                    reportProgress(force = true)
+                    val useParallelRanges = shouldUseParallelRanges(
+                        apkByteSize = manifest.apkByteSize,
+                        serverSupportsRanges = supportsByteRanges(
+                            url = sourceUrl,
+                            requestEpoch = requestEpoch,
+                            additionalTrustedHosts = allowedMirrorHosts,
+                        ),
                     )
+                    if (useParallelRanges) {
+                        try {
+                            downloadParallel(
+                                url = sourceUrl,
+                                destination = partialFile,
+                                totalBytes = manifest.apkByteSize,
+                                requestEpoch = requestEpoch,
+                                downloaded = downloaded,
+                                reportProgress = ::reportProgress,
+                                additionalTrustedHosts = allowedMirrorHosts,
+                            )
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            ensureDownloadActive(requestEpoch)
+                            partialFile.delete()
+                            downloaded.set(0L)
+                            reportProgress(force = true)
+                            downloadSequential(
+                                url = sourceUrl,
+                                destination = partialFile,
+                                totalBytes = manifest.apkByteSize,
+                                requestEpoch = requestEpoch,
+                                downloaded = downloaded,
+                                reportProgress = ::reportProgress,
+                                additionalTrustedHosts = allowedMirrorHosts,
+                            )
+                        }
+                    } else {
+                        downloadSequential(
+                            url = sourceUrl,
+                            destination = partialFile,
+                            totalBytes = manifest.apkByteSize,
+                            requestEpoch = requestEpoch,
+                            downloaded = downloaded,
+                            reportProgress = ::reportProgress,
+                            additionalTrustedHosts = allowedMirrorHosts,
+                        )
+                    }
+                    downloadFailure = null
+                    break
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    ensureDownloadActive(requestEpoch)
+                    downloadFailure = error
+                    partialFile.delete()
                     downloaded.set(0L)
                     reportProgress(force = true)
-                    downloadSequential(
-                        url = asset.downloadUrl,
-                        destination = partialFile,
-                        totalBytes = manifest.apkByteSize,
-                        requestEpoch = requestEpoch,
-                        downloaded = downloaded,
-                        reportProgress = ::reportProgress,
-                    )
                 }
-            } else {
-                downloadSequential(
-                    url = asset.downloadUrl,
-                    destination = partialFile,
-                    totalBytes = manifest.apkByteSize,
-                    requestEpoch = requestEpoch,
-                    downloaded = downloaded,
-                    reportProgress = ::reportProgress,
-                )
+            }
+            if (downloadFailure != null) {
+                throw downloadFailure
             }
             reportProgress(force = true)
             if (downloaded.get() != manifest.apkByteSize || partialFile.length() != manifest.apkByteSize) {
@@ -217,19 +343,74 @@ class UpdateClient(
         requestEpoch: Long,
         downloaded: AtomicLong,
         reportProgress: (Boolean) -> Unit,
+        additionalTrustedHosts: Set<String>,
+    ) {
+        var attempt = 0
+        while (true) {
+            attempt++
+            ensureDownloadActive(requestEpoch)
+            destination.delete()
+            downloaded.set(0L)
+            try {
+                downloadSequentialAttempt(
+                    url = url,
+                    destination = destination,
+                    totalBytes = totalBytes,
+                    requestEpoch = requestEpoch,
+                    downloaded = downloaded,
+                    reportProgress = reportProgress,
+                    additionalTrustedHosts = additionalTrustedHosts,
+                )
+                return
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (attempt >= MAX_TRANSIENT_RETRIES || !isTransientDownloadFailure(error)) {
+                    throw UpdateException(
+                        transientFailureMessage(
+                            description = "下载安装包",
+                            attempts = attempt,
+                            failure = error,
+                        ),
+                        error,
+                    )
+                }
+                destination.delete()
+                downloaded.set(0L)
+                reportProgress(true)
+                sleepForRetry(retryDelayMillis(attempt, error))
+            }
+        }
+    }
+
+    private fun downloadSequentialAttempt(
+        url: String,
+        destination: File,
+        totalBytes: Long,
+        requestEpoch: Long,
+        downloaded: AtomicLong,
+        reportProgress: (Boolean) -> Unit,
+        additionalTrustedHosts: Set<String>,
     ) {
         val connection = openConnection(
             url = url,
             accept = "application/octet-stream",
-            connectTimeout = 0,
-            readTimeout = 0,
+            connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS,
+            readTimeout = DOWNLOAD_READ_TIMEOUT_MS,
             trackAsActiveDownload = true,
             requestEpoch = requestEpoch,
             range = null,
+            additionalTrustedHosts = additionalTrustedHosts,
         )
         try {
             ensureDownloadActive(requestEpoch)
             val status = connection.responseCode
+            if (isTransientHttpStatus(status)) {
+                throw TransientUpdateException(
+                    message = "下载安装包失败：HTTP $status。",
+                    retryAfterSeconds = retryAfterSeconds(connection),
+                )
+            }
             if (status !in 200..299) {
                 throw UpdateException("下载安装包失败：HTTP $status。")
             }
@@ -262,6 +443,7 @@ class UpdateClient(
         requestEpoch: Long,
         downloaded: AtomicLong,
         reportProgress: (Boolean) -> Unit,
+        additionalTrustedHosts: Set<String>,
     ) {
         val ranges = downloadByteRanges(totalBytes, DOWNLOAD_CONNECTION_COUNT)
         RandomAccessFile(destination, "rw").use { file ->
@@ -280,6 +462,7 @@ class UpdateClient(
                         requestEpoch = requestEpoch,
                         downloaded = downloaded,
                         reportProgress = reportProgress,
+                        additionalTrustedHosts = additionalTrustedHosts,
                     )
                 }
             }
@@ -323,19 +506,27 @@ class UpdateClient(
         requestEpoch: Long,
         downloaded: AtomicLong,
         reportProgress: (Boolean) -> Unit,
+        additionalTrustedHosts: Set<String>,
     ) {
         val connection = openConnection(
             url = url,
             accept = "application/octet-stream",
-            connectTimeout = 0,
-            readTimeout = 0,
+            connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS,
+            readTimeout = DOWNLOAD_READ_TIMEOUT_MS,
             trackAsActiveDownload = true,
             requestEpoch = requestEpoch,
             range = range,
+            additionalTrustedHosts = additionalTrustedHosts,
         )
         try {
             ensureDownloadActive(requestEpoch)
             val status = connection.responseCode
+            if (isTransientHttpStatus(status)) {
+                throw TransientUpdateException(
+                    message = "下载服务器未接受分段请求：HTTP $status。",
+                    retryAfterSeconds = retryAfterSeconds(connection),
+                )
+            }
             if (status != HttpURLConnection.HTTP_PARTIAL) {
                 throw UpdateException("下载服务器未接受分段请求：HTTP $status。")
             }
@@ -377,52 +568,169 @@ class UpdateClient(
         }
     }
 
-    private fun supportsByteRanges(url: String, requestEpoch: Long): Boolean {
-        val probe = openConnection(
-            url = url,
-            accept = "application/octet-stream",
-            connectTimeout = 0,
-            readTimeout = 0,
-            trackAsActiveDownload = true,
-            requestEpoch = requestEpoch,
-            range = 0L..0L,
-        )
-        return try {
-            probe.responseCode == HttpURLConnection.HTTP_PARTIAL
-        } catch (error: Exception) {
-            false
-        } finally {
-            untrackConnection(probe)
+    private fun supportsByteRanges(
+        url: String,
+        requestEpoch: Long,
+        additionalTrustedHosts: Set<String>,
+    ): Boolean {
+        var attempt = 0
+        while (true) {
+            attempt++
+            try {
+                val probe = openConnection(
+                    url = url,
+                    accept = "application/octet-stream",
+                    connectTimeout = DOWNLOAD_CONNECT_TIMEOUT_MS,
+                    readTimeout = DOWNLOAD_READ_TIMEOUT_MS,
+                    trackAsActiveDownload = true,
+                    requestEpoch = requestEpoch,
+                    range = 0L..0L,
+                    additionalTrustedHosts = additionalTrustedHosts,
+                )
+                try {
+                    val status = probe.responseCode
+                    if (isTransientHttpStatus(status)) {
+                        throw TransientUpdateException(
+                            message = "探测分段下载能力失败：HTTP $status。",
+                            retryAfterSeconds = retryAfterSeconds(probe),
+                        )
+                    }
+                    return status == HttpURLConnection.HTTP_PARTIAL
+                } finally {
+                    untrackConnection(probe)
+                }
+            } catch (error: Exception) {
+                if (attempt >= MAX_TRANSIENT_RETRIES || !isTransientDownloadFailure(error)) {
+                    return false
+                }
+                sleepForRetry(retryDelayMillis(attempt, error))
+            }
         }
     }
 
-    private fun requestText(url: String, accept: String, description: String): String {
-        val connection = openConnection(
-            url = url,
-            accept = accept,
-            connectTimeout = METADATA_CONNECT_TIMEOUT_MS,
-            readTimeout = METADATA_READ_TIMEOUT_MS,
-            trackAsActiveDownload = false,
-            requestEpoch = null,
-            range = null,
-        )
-        try {
-            val status = connection.responseCode
-            if (status !in 200..299) {
-                val detail = readGitHubError(connection)
-                throw UpdateException(
-                    "$description 失败：HTTP $status${detail?.let { "，$it" }.orEmpty()}。",
-                )
+    private fun requestText(
+        url: String,
+        accept: String,
+        description: String,
+        cacheKey: String,
+    ): String {
+        val bodyFile = metadataCacheFile(cacheKey, "body")
+        val etagFile = metadataCacheFile(cacheKey, "etag")
+        return runTransientRetry(description) {
+            val cachedBody = bodyFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+            val cachedEtag = etagFile.takeIf { it.isFile }
+                ?.readText(Charsets.UTF_8)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+            val connection = openConnection(
+                url = url,
+                accept = accept,
+                connectTimeout = METADATA_CONNECT_TIMEOUT_MS,
+                readTimeout = METADATA_READ_TIMEOUT_MS,
+                trackAsActiveDownload = false,
+                requestEpoch = null,
+                range = null,
+                ifNoneMatch = cachedEtag,
+            )
+            try {
+                val status = connection.responseCode
+                if (status == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                    return@runTransientRetry cachedBody ?: throw UpdateException(
+                        "$description 返回未修改，但本机没有可用缓存。请稍后重试。",
+                    )
+                }
+                if (status !in 200..299) {
+                    val detail = readGitHubError(connection)
+                    val message =
+                        "$description 失败：HTTP $status${detail?.let { "，$it" }.orEmpty()}。"
+                    if (isTransientHttpStatus(status)) {
+                        throw TransientUpdateException(
+                            message = message,
+                            retryAfterSeconds = retryAfterSeconds(connection),
+                        )
+                    }
+                    throw UpdateException(message)
+                }
+                val body = connection.inputStream
+                    .bufferedReader(Charsets.UTF_8)
+                    .use { reader -> readLimitedText(reader, description) }
+                writeCacheTextAtomically(bodyFile, body)
+                val etag = connection.getHeaderField("ETag")?.trim()
+                if (etag.isNullOrBlank()) {
+                    etagFile.delete()
+                } else {
+                    writeCacheTextAtomically(etagFile, etag)
+                }
+                body
+            } finally {
+                untrackConnection(connection)
             }
-            return connection.inputStream
-                .bufferedReader(Charsets.UTF_8)
-                .use { reader -> readLimitedText(reader, description) }
-        } catch (error: UpdateException) {
-            throw error
-        } catch (error: Exception) {
-            throw UpdateException(networkMessage(error), error)
-        } finally {
-            untrackConnection(connection)
+        }
+    }
+
+    private inline fun <T> runTransientRetry(
+        description: String,
+        block: () -> T,
+    ): T {
+        var lastFailure: Exception? = null
+        for (attempt in 1..MAX_TRANSIENT_RETRIES) {
+            try {
+                return block()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                lastFailure = error
+                val retryable = isTransientDownloadFailure(error)
+                if (!retryable || attempt >= MAX_TRANSIENT_RETRIES) {
+                    if (error is UpdateException && error !is TransientUpdateException) {
+                        throw error
+                    }
+                    throw UpdateException(
+                        message = transientFailureMessage(description, attempt, error),
+                        cause = error,
+                    )
+                }
+                sleepForRetry(retryDelayMillis(attempt, error))
+            }
+        }
+        throw UpdateException(
+            transientFailureMessage(
+                description = description,
+                attempts = MAX_TRANSIENT_RETRIES,
+                failure = lastFailure ?: Exception("unknown network failure"),
+            ),
+        )
+    }
+
+    private fun metadataCacheFile(cacheKey: String, suffix: String): File {
+        val cacheDirectory = File(context.cacheDir, "updates/metadata")
+        if (!cacheDirectory.exists() && !cacheDirectory.mkdirs()) {
+            throw UpdateException("无法创建更新元数据缓存目录。")
+        }
+        if (!cacheDirectory.isDirectory) {
+            throw UpdateException("更新元数据缓存路径不是目录。")
+        }
+        val safeKey = cacheKey.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(cacheDirectory, "$safeKey.$suffix")
+    }
+
+    private fun metadataCacheKey(prefix: String, url: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(url.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(Locale.ROOT, byte.toInt() and 0xff) }
+        return "$prefix-$digest"
+    }
+
+    private fun writeCacheTextAtomically(destination: File, text: String) {
+        val temporary = File(destination.parentFile, "${destination.name}.tmp")
+        temporary.writeText(text, Charsets.UTF_8)
+        if (destination.exists() && !destination.delete()) {
+            temporary.delete()
+            throw UpdateException("无法替换旧的更新元数据缓存。")
+        }
+        if (!temporary.renameTo(destination)) {
+            temporary.delete()
+            throw UpdateException("无法保存更新元数据缓存。")
         }
     }
 
@@ -434,10 +742,17 @@ class UpdateClient(
         trackAsActiveDownload: Boolean,
         requestEpoch: Long?,
         range: LongRange?,
+        ifNoneMatch: String? = null,
+        additionalTrustedHosts: Set<String> = emptySet(),
     ): HttpURLConnection {
         var currentUrl = url
         repeat(MAX_REDIRECTS + 1) { redirectCount ->
-            GitHubUpdateUrls.validate(currentUrl, "GitHub 下载源")
+            GitHubUpdateUrls.validate(
+                value = currentUrl,
+                label = "更新下载源",
+                trustedMirrorHost = trustedMirrorHost,
+                additionalTrustedHosts = additionalTrustedHosts,
+            )
             val targetUrl = URL(currentUrl)
             val connection = (targetUrl.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
@@ -452,6 +767,7 @@ class UpdateClient(
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 }
                 range?.let { setRequestProperty("Range", "bytes=${it.first}-${it.last}") }
+                ifNoneMatch?.let { setRequestProperty("If-None-Match", it) }
             }
             if (trackAsActiveDownload && requestEpoch != null) {
                 synchronized(this) {
@@ -473,16 +789,18 @@ class UpdateClient(
             }
             if (redirectCount == MAX_REDIRECTS) {
                 untrackConnection(connection)
-                throw UpdateException("GitHub 重定向次数过多。")
+                throw UpdateException("更新重定向次数过多。")
             }
             val nextUrl = GitHubUpdateUrls.resolveRedirect(
                 currentUrl = currentUrl,
                 location = connection.getHeaderField("Location"),
+                trustedMirrorHost = trustedMirrorHost,
+                additionalTrustedHosts = additionalTrustedHosts,
             )
             untrackConnection(connection)
             currentUrl = nextUrl
         }
-        throw UpdateException("GitHub 重定向次数过多。")
+        throw UpdateException("更新重定向次数过多。")
     }
 
     private fun untrackConnection(connection: HttpURLConnection) {
@@ -623,9 +941,52 @@ class UpdateClient(
         }
     }
 
+    private fun retryAfterSeconds(connection: HttpURLConnection): Long? =
+        connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+
+    private fun sleepForRetry(delayMillis: Long) {
+        try {
+            Thread.sleep(delayMillis)
+        } catch (error: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("更新操作已中断。").apply { initCause(error) }
+        }
+    }
+
+    private fun isTransientDownloadFailure(error: Exception): Boolean =
+        error is TransientUpdateException ||
+            error is java.net.SocketTimeoutException ||
+            error is java.net.ConnectException ||
+            error is java.net.UnknownHostException ||
+            error is java.net.SocketException ||
+            error is java.io.InterruptedIOException
+
+    private fun transientFailureMessage(
+        description: String,
+        attempts: Int,
+        failure: Exception,
+    ): String {
+        val detail = failure.message?.takeIf { it.isNotBlank() }
+        return buildString {
+            append(description)
+            append(" 在尝试 ")
+            append(attempts)
+            append(" 次后仍失败")
+            if (detail != null) {
+                append("：")
+                append(detail)
+            }
+            append("。请检查网络或稍后重试；若持续失败，请打开 GitHub 发布页手动下载：")
+            append(fallbackReleasePageUrl)
+        }
+    }
+
     companion object {
         private const val METADATA_CONNECT_TIMEOUT_MS = 20_000
         private const val METADATA_READ_TIMEOUT_MS = 30_000
+        private const val DOWNLOAD_CONNECT_TIMEOUT_MS = 20_000
+        private const val DOWNLOAD_READ_TIMEOUT_MS = 30_000
+        private const val MAX_TRANSIENT_RETRIES = 3
         private const val PROGRESS_REPORT_INTERVAL_NS = 100_000_000L
         private const val MAX_REDIRECTS = 10
         private const val MAX_METADATA_CHARACTERS = 2 * 1024 * 1024
@@ -637,6 +998,32 @@ class UpdateClient(
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
     }
 }
+
+internal class TransientUpdateException(
+    message: String,
+    cause: Throwable? = null,
+    val retryAfterSeconds: Long? = null,
+) : UpdateException(message, cause)
+
+private val TRANSIENT_HTTP_STATUSES = setOf(408, 425, 429, 500, 502, 503, 504)
+
+internal fun isTransientHttpStatus(status: Int): Boolean =
+    status in TRANSIENT_HTTP_STATUSES
+
+internal fun retryDelayMillis(
+    attempt: Int,
+    retryAfterSeconds: Long? = null,
+): Long {
+    val exponential = 1_000L shl minOf(attempt - 1, 5).coerceAtLeast(0)
+    val headerDelay = retryAfterSeconds?.coerceIn(0L, 30L)?.times(1_000L) ?: 0L
+    return minOf(maxOf(exponential, headerDelay), 30_000L)
+}
+
+internal fun retryDelayMillis(attempt: Int, error: Exception): Long =
+    retryDelayMillis(
+        attempt = attempt,
+        retryAfterSeconds = (error as? TransientUpdateException)?.retryAfterSeconds,
+    )
 
 internal fun downloadByteRanges(totalBytes: Long, parts: Int = 4): List<LongRange> {
     require(totalBytes >= 0L) { "totalBytes must not be negative" }

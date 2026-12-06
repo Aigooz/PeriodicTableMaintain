@@ -19,6 +19,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $apk = (Resolve-Path -LiteralPath $ApkPath -ErrorAction Stop).Path
+$expectedManifestSchemaVersion = 1
 $stagingDirectory = Join-Path ([System.IO.Path]::GetTempPath()) (
     "PeriodicTableMaintain-release-" + [guid]::NewGuid().ToString("N")
 )
@@ -71,10 +72,16 @@ try {
     }
 
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    if ($manifest.apkAssetName -ne $ExpectedAssetName -or
-        $manifest.sha256 -ne $stagedApkHash
+    if ($manifest.schemaVersion -ne $expectedManifestSchemaVersion -or
+        $manifest.versionCode -ne $VersionCode -or
+        $manifest.versionName -cne $VersionName -or
+        $manifest.applicationId -cne $ApplicationId -or
+        $manifest.apkAssetName -cne $ExpectedAssetName -or
+        $manifest.sha256 -cne $stagedApkHash -or
+        $manifest.apkByteSize -ne (Get-Item -LiteralPath $stagedApk).Length -or
+        $manifest.tagName -cne $Tag
     ) {
-        throw "Generated update manifest does not match the staged APK."
+        throw "Generated update manifest does not match the required release contract."
     }
 
     $releases = gh release list --repo $Repository --limit 100 --json tagName | ConvertFrom-Json

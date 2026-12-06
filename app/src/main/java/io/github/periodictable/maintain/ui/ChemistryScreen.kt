@@ -41,11 +41,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -72,15 +68,14 @@ fun ChemistryScreen(
     compounds: List<CompoundReference>,
     elements: List<Element>,
     dataWarning: String?,
+    query: String,
+    kind: CompoundKind?,
+    onQueryChange: (String) -> Unit,
+    onKindChange: (CompoundKind?) -> Unit,
     onCalculateFormula: (String) -> Unit,
     onOpenCalculator: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var kindName by rememberSaveable { mutableStateOf<String?>(null) }
-    val kind = kindName?.let { value ->
-        CompoundKind.entries.firstOrNull { it.name == value }
-    }
     val results = remember(compounds, query, kind) {
         CompoundReferenceSearch.filter(compounds, query, kind)
     }
@@ -145,7 +140,7 @@ fun ChemistryScreen(
                 }
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = onQueryChange,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp),
@@ -168,7 +163,7 @@ fun ChemistryScreen(
                     },
                     trailingIcon = if (query.isNotEmpty()) {
                         {
-                            IconButton(onClick = { query = "" }) {
+                            IconButton(onClick = { onQueryChange("") }) {
                                 Icon(
                                     Icons.Default.Close,
                                     contentDescription = "清除化学式搜索",
@@ -200,7 +195,7 @@ fun ChemistryScreen(
                     items(listOf("H2O", "NaCl", "C2H5OH", "CH3COOH")) { formula ->
                         OutlinedButton(
                             onClick = {
-                                query = formula
+                                onQueryChange(formula)
                                 focusManager.clearFocus()
                             },
                             shape = RoundedCornerShape(8.dp),
@@ -243,7 +238,7 @@ fun ChemistryScreen(
                 item {
                     FilterChip(
                         selected = kind == null,
-                        onClick = { kindName = null },
+                        onClick = { onKindChange(null) },
                         label = { Text("全部 ${compounds.size}") },
                         modifier = Modifier.heightIn(min = 34.dp),
                         colors = chemistryFilterColors(null),
@@ -253,9 +248,7 @@ fun ChemistryScreen(
                     val count = compounds.count { it.kind == candidate }
                     FilterChip(
                         selected = kind == candidate,
-                        onClick = {
-                            kindName = if (kind == candidate) null else candidate.name
-                        },
+                        onClick = { onKindChange(if (kind == candidate) null else candidate) },
                         label = { Text("${candidate.displayName} $count") },
                         modifier = Modifier.heightIn(min = 34.dp),
                         colors = chemistryFilterColors(candidate),

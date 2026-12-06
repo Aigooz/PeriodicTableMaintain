@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package io.github.periodictable.maintain.ui
 
 import androidx.compose.foundation.Canvas
@@ -6,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,10 +68,16 @@ internal fun buildElementInsight(
             ?.takeIf { it.isNotBlank() }
             ?.let(::structureTypeZh),
     ).distinct().joinToString(" · ")
+    val valenceSummary = listOfNotNull(
+        extended?.valenceElectrons?.let { "价电子 $it" },
+        properties?.oxidationStates
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "常见氧化态 $it" },
+    ).joinToString(" · ").ifBlank { "价电子与常见氧化态暂无可靠数据" }
     return ElementInsight(
         position = "${element.period} 周期 · ${element.groupDisplay} · ${element.blockDisplay}",
         shellSummary = shellSummary,
-        valenceSummary = "价电子与常见氧化态详见第 05、10 节",
+        valenceSummary = valenceSummary,
         phaseSummary = element.standardStateZh,
         structureSummary = structure.ifBlank { "暂无可靠晶体结构数据" },
         abundanceSummary = listOfNotNull(
@@ -105,12 +115,20 @@ internal fun ElementInsightSection(
 ) {
     val insight = buildElementInsight(element, properties, extended)
     DetailSection(
-        index = "02",
+        index = DetailSectionKey.INSIGHT.index,
         title = "化学画像",
         subtitle = "把位置、电子结构、相态与丰度放在同一张速读面板",
         accent = Color(0xFF0F9488),
         icon = Icons.Default.Science,
     ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            InsightBadge("元素分类", element.category.displayName, element.category.color)
+            InsightBadge("周期", "${element.period}", Color(0xFF5577C9))
+            InsightBadge("区块", element.blockDisplay, Color(0xFF8A6DBD))
+        }
         MiniPeriodicLocator(element, allElements)
         InsightRow("周期表位置", insight.position)
         InsightRow("电子层", insight.shellSummary)
@@ -122,24 +140,73 @@ internal fun ElementInsightSection(
 }
 
 @Composable
-private fun InsightRow(label: String, value: String) {
+private fun InsightBadge(label: String, value: String, accent: Color) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .background(accent.copy(alpha = 0.10f), RoundedCornerShape(7.dp))
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(7.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Text(
-            label,
-            modifier = Modifier.weight(0.31f),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .background(accent, androidx.compose.foundation.shape.CircleShape),
         )
-        Text(
-            value,
-            modifier = Modifier.weight(0.69f),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                label,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+            )
+            Text(
+                value,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InsightRow(label: String, value: String) {
+    val stacked = usesLargeTextLayout(LocalDensity.current.fontScale) || value.length > 28
+    if (stacked) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text(
+                label,
+                modifier = Modifier.weight(0.31f),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                value,
+                modifier = Modifier.weight(0.69f),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
@@ -223,7 +290,7 @@ internal fun RelatedCompoundsSection(
 ) {
     val related = relatedCompoundsFor(element, compounds, elements)
     DetailSection(
-        index = "03",
+        index = DetailSectionKey.COMPOUNDS.index,
         title = "相关化合物",
         subtitle = "从本地 72 项化学物质索引中按元素组成匹配",
         accent = Color(0xFF4776C5),

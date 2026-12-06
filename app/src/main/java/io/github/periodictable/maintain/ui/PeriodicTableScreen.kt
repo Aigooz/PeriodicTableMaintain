@@ -38,14 +38,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,6 +91,10 @@ import io.github.periodictable.maintain.data.subtitleFor
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import java.math.BigDecimal
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun PeriodicTableScreen(
@@ -129,7 +133,12 @@ fun PeriodicTableScreen(
     val fontScale = LocalDensity.current.fontScale
     val focusManager = LocalFocusManager.current
     var toolsMenuExpanded by rememberSaveable { mutableStateOf(false) }
-    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchPanelOpen by rememberSaveable { mutableStateOf(query.isNotBlank()) }
+    val searchExpanded = searchPanelOpen || query.isNotBlank()
+    var searchField by rememberSaveable("periodic_table_search_field") {
+        mutableStateOf(PeriodicTableSearchField.ALL)
+    }
+    var searchFieldMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var picker by rememberSaveable { mutableStateOf(TablePicker.NONE) }
     val cellWidth = when {
         fontScale > 1.5f -> 60.dp
@@ -166,18 +175,22 @@ fun PeriodicTableScreen(
             )
         }
     }
-    val filteredElements = remember(orderedElements, query, selectedCategory) {
-        val normalized = query.trim()
-        orderedElements.filter { element ->
-            (selectedCategory == null || element.category == selectedCategory) &&
-                (
-                    normalized.isBlank() ||
-                        element.atomicNumber.toString() == normalized ||
-                        element.symbol.contains(normalized, ignoreCase = true) ||
-                        element.nameZh.contains(normalized, ignoreCase = true) ||
-                        element.nameEn.contains(normalized, ignoreCase = true)
-                    )
-        }
+    val filteredElements = remember(
+        orderedElements,
+        query,
+        selectedCategory,
+        searchField,
+        elementProperties,
+        elementExtendedProperties,
+    ) {
+        filterElementsForSearch(
+            elements = orderedElements,
+            query = query,
+            field = searchField,
+            selectedCategory = selectedCategory,
+            properties = elementProperties,
+            extendedProperties = elementExtendedProperties,
+        )
     }
     val metricResolver: (Element, ElementCellMetric) -> String? = remember(
         elementProperties,
@@ -215,10 +228,18 @@ fun PeriodicTableScreen(
                     .background(headerColor)
                     .padding(horizontal = 8.dp),
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(AppVisualTokens.HeaderHeight),
+                ) {
+                    PeriodicHeaderBackdrop(
+                        modifier = Modifier.fillMaxSize(),
+                        accent = MaterialTheme.colorScheme.primary,
+                    )
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(AppVisualTokens.HeaderHeight),
+                            .fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
@@ -267,10 +288,13 @@ fun PeriodicTableScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {
-                                    searchExpanded = !searchExpanded
-                                    if (!searchExpanded) {
+                                    if (query.isNotBlank()) {
+                                        searchPanelOpen = false
                                         focusManager.clearFocus()
+                                        searchFieldMenuExpanded = false
                                         onQueryChange("")
+                                    } else {
+                                        searchPanelOpen = !searchPanelOpen
                                     }
                                 },
                                 modifier = Modifier.size(40.dp),
@@ -355,6 +379,7 @@ fun PeriodicTableScreen(
                             }
                         }
                     }
+                }
                     if (searchExpanded) {
                         Surface(
                             modifier = Modifier
@@ -395,7 +420,7 @@ fun PeriodicTableScreen(
                                         Box(modifier = Modifier.weight(1f)) {
                                             if (query.isEmpty()) {
                                                 Text(
-                                                    "搜索名称、符号或序号",
+                                                    searchField.searchHint,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
@@ -414,6 +439,84 @@ fun PeriodicTableScreen(
                                                     contentDescription = "清除搜索",
                                                     modifier = Modifier.size(18.dp),
                                                 )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                        Box {
+                                            Surface(
+                                                onClick = {
+                                                    focusManager.clearFocus()
+                                                    searchFieldMenuExpanded = true
+                                                },
+                                                modifier = Modifier
+                                                    .width(if (compact) 78.dp else 90.dp)
+                                                    .height(32.dp)
+                                                    .semantics {
+                                                        contentDescription =
+                                                            "搜索字段：${searchField.displayName}"
+                                                    },
+                                                shape = RoundedCornerShape(6.dp),
+                                                color =
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(horizontal = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = searchField.displayName,
+                                                        modifier = Modifier.weight(1f),
+                                                        style =
+                                                            MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Icon(
+                                                        Icons.Default.ArrowDropDown,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint =
+                                                            MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                            DropdownMenu(
+                                                expanded = searchFieldMenuExpanded,
+                                                onDismissRequest = {
+                                                    searchFieldMenuExpanded = false
+                                                },
+                                            ) {
+                                                PeriodicTableSearchField.entries.forEach { option ->
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Column {
+                                                                Text(option.displayName)
+                                                                Text(
+                                                                    option.searchHint,
+                                                                    style =
+                                                                        MaterialTheme.typography.labelSmall,
+                                                                    color =
+                                                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                )
+                                                            }
+                                                        },
+                                                        trailingIcon = {
+                                                            if (option == searchField) {
+                                                                Icon(
+                                                                    Icons.Default.Check,
+                                                                    contentDescription = null,
+                                                                )
+                                                            }
+                                                        },
+                                                        onClick = {
+                                                            searchField = option
+                                                            searchFieldMenuExpanded = false
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -445,10 +548,26 @@ fun PeriodicTableScreen(
         item(key = "result-spacing") {
             Spacer(Modifier.height(4.dp))
         }
+        if (
+            filteredElements.isNotEmpty() &&
+            (query.isNotBlank() || selectedCategory != null)
+        ) {
+            item(key = "result-count") {
+                Text(
+                    text = "${filteredElements.size} 个元素",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         when {
             filteredElements.isEmpty() -> item(key = "empty") {
                 EmptyState(
                     query = query,
+                    searchField = searchField,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
@@ -478,6 +597,8 @@ fun PeriodicTableScreen(
                         onPreferencesChange = onPreferencesChange,
                         onElementClick = onElementClick,
                         metricValue = metricResolver,
+                        elementProperties = elementProperties,
+                        elementExtendedProperties = elementExtendedProperties,
                     )
                 }
             }
@@ -621,6 +742,263 @@ fun PeriodicTableScreen(
     }
 }
 
+internal enum class PeriodicTableSearchField(
+    val displayName: String,
+    val searchHint: String,
+) {
+    ALL("全部", "搜索名称、符号或属性"),
+    NAME("名称", "搜索中文名或英文名"),
+    SYMBOL("符号", "搜索元素符号"),
+    ATOMIC_NUMBER("序号", "搜索原子序数"),
+    ATOMIC_MASS("原子量", "搜索相对原子质量"),
+    CATEGORY("分类", "搜索元素分类"),
+    PERIOD_GROUP("周期/族", "搜索周期、族或第 17 族"),
+    DENSITY("密度", "搜索密度，如 7.874"),
+    ELECTRONEGATIVITY("电负性", "搜索电负性，如 2,20"),
+    ATOMIC_RADIUS("原子半径", "搜索原子半径，单位 pm"),
+    COVALENT_RADIUS("共价半径", "搜索共价半径，单位 pm"),
+    ELECTRONS("电子", "搜索电子数或 2,8,1"),
+    DISCOVERY_YEAR("年份", "搜索发现年份或“古代”"),
+}
+
+internal fun filterElementsForSearch(
+    elements: List<Element>,
+    query: String,
+    field: PeriodicTableSearchField,
+    selectedCategory: ElementCategory?,
+    properties: Map<Int, ElementProperties>,
+    extendedProperties: Map<Int, ElementExtendedProperties>,
+): List<Element> = elements.filter { element ->
+    (selectedCategory == null || element.category == selectedCategory) &&
+        elementMatchesSearch(
+            element = element,
+            query = query,
+            field = field,
+            properties = properties[element.atomicNumber],
+            extended = extendedProperties[element.atomicNumber],
+        )
+}
+
+internal fun elementMatchesSearch(
+    element: Element,
+    query: String,
+    field: PeriodicTableSearchField,
+    properties: ElementProperties? = null,
+    extended: ElementExtendedProperties? = null,
+): Boolean {
+    val normalizedQuery = normalizeSearchText(query)
+    if (normalizedQuery.isBlank()) return true
+    return when (field) {
+        PeriodicTableSearchField.ALL ->
+            matchesName(element, normalizedQuery, extended) ||
+                matchesSymbol(element, normalizedQuery) ||
+                matchesAtomicNumber(element, normalizedQuery) ||
+                matchesAtomicMass(element, normalizedQuery) ||
+                matchesCategory(element, normalizedQuery) ||
+                matchesPeriodGroup(element, normalizedQuery) ||
+                matchesDensity(element, normalizedQuery, extended) ||
+                matchesElectronegativity(element, normalizedQuery) ||
+                matchesRadius(properties?.atomicRadiusPm, normalizedQuery) ||
+                matchesRadius(properties?.covalentRadiusPm, normalizedQuery) ||
+                matchesElectrons(element, normalizedQuery) ||
+                matchesDiscoveryYear(element, normalizedQuery)
+        PeriodicTableSearchField.NAME -> matchesName(element, normalizedQuery, extended)
+        PeriodicTableSearchField.SYMBOL -> matchesSymbol(element, normalizedQuery)
+        PeriodicTableSearchField.ATOMIC_NUMBER -> matchesAtomicNumber(element, normalizedQuery)
+        PeriodicTableSearchField.ATOMIC_MASS -> matchesAtomicMass(element, normalizedQuery)
+        PeriodicTableSearchField.CATEGORY -> matchesCategory(element, normalizedQuery)
+        PeriodicTableSearchField.PERIOD_GROUP -> matchesPeriodGroup(element, normalizedQuery)
+        PeriodicTableSearchField.DENSITY -> matchesDensity(element, normalizedQuery, extended)
+        PeriodicTableSearchField.ELECTRONEGATIVITY ->
+            matchesElectronegativity(element, normalizedQuery)
+        PeriodicTableSearchField.ATOMIC_RADIUS ->
+            matchesRadius(properties?.atomicRadiusPm, normalizedQuery)
+        PeriodicTableSearchField.COVALENT_RADIUS ->
+            matchesRadius(properties?.covalentRadiusPm, normalizedQuery)
+        PeriodicTableSearchField.ELECTRONS -> matchesElectrons(element, normalizedQuery)
+        PeriodicTableSearchField.DISCOVERY_YEAR ->
+            matchesDiscoveryYear(element, normalizedQuery)
+    }
+}
+
+private fun matchesName(
+    element: Element,
+    normalizedQuery: String,
+    extended: ElementExtendedProperties?,
+): Boolean = buildList {
+    add(element.nameZh)
+    add(element.nameEn)
+    addAll(extended?.alternativeNames.orEmpty())
+}.any { normalizeSearchText(it).contains(normalizedQuery) }
+
+private fun matchesSymbol(element: Element, normalizedQuery: String): Boolean =
+    normalizeSearchText(element.symbol).contains(normalizedQuery)
+
+private fun matchesAtomicNumber(element: Element, normalizedQuery: String): Boolean =
+    parseWholeSearchNumber(normalizedQuery) == element.atomicNumber
+
+private fun matchesAtomicMass(element: Element, normalizedQuery: String): Boolean {
+    val queryNumber = parseSearchNumber(normalizedQuery)
+    if (queryNumber == null) {
+        return normalizeSearchText(element.atomicMassDisplay).contains(normalizedQuery)
+    }
+    return numbersIn(element.atomicMass).any { numberMatchesQuery(it, queryNumber) } ||
+        element.atomicMassRange.any { numberMatchesQuery(it, queryNumber) }
+}
+
+private fun matchesCategory(element: Element, normalizedQuery: String): Boolean {
+    val category = element.category
+    return normalizeSearchText(category.displayName).contains(normalizedQuery) ||
+        normalizeSearchText(category.name.replace('_', ' ')).contains(normalizedQuery)
+}
+
+private fun matchesPeriodGroup(element: Element, normalizedQuery: String): Boolean {
+    val queryNumber = parseWholeSearchNumber(normalizedQuery)
+    if (queryNumber != null) {
+        return queryNumber == element.period || queryNumber == element.group
+    }
+    val compactQuery = normalizedQuery.replace(" ", "")
+    val values = buildList {
+        add("${element.period}周期")
+        add("第${element.period}周期")
+        element.group?.let { group ->
+            add("${group}族")
+            add("第${group}族")
+        }
+    }
+    return values.any { normalizeSearchText(it).replace(" ", "").contains(compactQuery) }
+}
+
+private fun matchesDensity(
+    element: Element,
+    normalizedQuery: String,
+    extended: ElementExtendedProperties?,
+): Boolean {
+    val queryNumber = parseSearchNumber(normalizedQuery)
+    if (queryNumber == null) {
+        return normalizeSearchText(element.density).contains(normalizedQuery) ||
+            normalizeSearchText(extended?.liquidDensity.orEmpty()).contains(normalizedQuery)
+    }
+    return numbersIn(element.density).any { numberMatchesQuery(it, queryNumber) } ||
+        numbersIn(extended?.liquidDensity.orEmpty())
+            .any { numberMatchesQuery(it, queryNumber) }
+}
+
+private fun matchesElectronegativity(
+    element: Element,
+    normalizedQuery: String,
+): Boolean {
+    val queryNumber = parseSearchNumber(normalizedQuery)
+    if (queryNumber == null) {
+        return normalizeSearchText(element.electronegativity).contains(normalizedQuery)
+    }
+    return numbersIn(element.electronegativity)
+        .any { numberMatchesQuery(it, queryNumber) }
+}
+
+private fun matchesRadius(radiusPm: Int?, normalizedQuery: String): Boolean {
+    if (radiusPm == null) return false
+    val queryNumber = parseWholeSearchNumber(normalizedQuery) ?: return false
+    return radiusPm == queryNumber
+}
+
+private fun matchesElectrons(element: Element, normalizedQuery: String): Boolean {
+    val compactQuery = normalizedQuery.replace(" ", "")
+    val shellQueryParts = ELECTRON_SHELL_NUMBER.findAll(compactQuery)
+        .mapNotNull { it.value.toIntOrNull() }
+        .toList()
+    if (
+        shellQueryParts.size >= 2 &&
+        compactQuery.all { character ->
+            character.isDigit() || character == ',' || character == '.'
+        }
+    ) {
+        val shells = element.electronShells.joinToString(",")
+        val queryShells = shellQueryParts.joinToString(",")
+        return shells == queryShells || shells.startsWith("$queryShells,")
+    }
+    val electronCount = parseWholeSearchNumber(normalizedQuery)
+    if (electronCount != null) return electronCount == element.atomicNumber
+    return normalizeSearchText(element.electronConfiguration)
+        .replace(" ", "")
+        .contains(compactQuery)
+}
+
+private fun matchesDiscoveryYear(element: Element, normalizedQuery: String): Boolean {
+    val year = parseWholeSearchNumber(normalizedQuery)
+    if (year == null) {
+        return normalizeSearchText(element.discoveryYear).contains(normalizedQuery)
+    }
+    return numbersIn(element.discoveryYear)
+        .any { number -> number % 1.0 == 0.0 && number.toInt() == year }
+}
+
+private data class SearchNumber(
+    val value: Double,
+    val text: String,
+    val decimalPlaces: Int,
+    val hasDecimalPoint: Boolean,
+)
+
+private fun parseSearchNumber(raw: String): SearchNumber? {
+    val token = normalizeSearchText(raw)
+        .replace('，', '.')
+        .replace(',', '.')
+        .replace('。', '.')
+        .replace('−', '-')
+        .replace(" ", "")
+    if (!NUMBER_PATTERN.matches(token)) return null
+    val value = token.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null
+    val mantissa = token.substringBefore('e').substringBefore('E')
+    val decimalIndex = mantissa.indexOf('.')
+    return SearchNumber(
+        value = value,
+        text = token,
+        decimalPlaces = if (decimalIndex >= 0) {
+            mantissa.substring(decimalIndex + 1).count(Char::isDigit)
+        } else {
+            0
+        },
+        hasDecimalPoint = decimalIndex >= 0,
+    )
+}
+
+private fun parseWholeSearchNumber(raw: String): Int? {
+    val number = parseSearchNumber(raw) ?: return null
+    if (number.value % 1.0 != 0.0 || abs(number.value) > Int.MAX_VALUE) return null
+    return number.value.toInt()
+}
+
+private fun numberMatchesQuery(value: Double, query: SearchNumber): Boolean {
+    val tolerance = if (query.decimalPlaces == 0) {
+        0.5
+    } else {
+        0.5 / Math.pow(10.0, query.decimalPlaces.toDouble()) + 1e-9
+    }
+    if (abs(value - query.value) <= tolerance) return true
+    return query.hasDecimalPoint &&
+        plainNumber(value).startsWith(query.text)
+}
+
+private fun numbersIn(raw: String): List<Double> =
+    NUMBER_PATTERN.findAll(raw)
+        .mapNotNull { it.value.toDoubleOrNull()?.takeIf(Double::isFinite) }
+        .toList()
+
+private fun plainNumber(value: Double): String =
+    BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+
+private fun normalizeSearchText(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFKC)
+        .trim()
+        .lowercase(Locale.ROOT)
+        .replace(WHITESPACE, " ")
+
+private val NUMBER_PATTERN =
+    Regex("""[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?""")
+private val ELECTRON_SHELL_NUMBER = Regex("""\d+""")
+private val WHITESPACE = Regex("""\s+""")
+
 private enum class TablePicker {
     NONE,
     CATEGORY,
@@ -654,15 +1032,28 @@ private fun ListSymbolBadge(symbol: String, color: Color, darkSurface: Boolean) 
     }
 }
 @Composable
-private fun EmptyState(query: String, modifier: Modifier = Modifier) {
+private fun EmptyState(
+    query: String,
+    searchField: PeriodicTableSearchField,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier = modifier.heightIn(min = 180.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "0 个结果",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text("没有匹配元素", style = MaterialTheme.typography.titleMedium)
             Text(
-                if (query.isBlank()) "请选择其他分类" else "请尝试更短的名称、符号或原子序数",
+                if (query.isBlank()) {
+                    "请选择其他分类"
+                } else {
+                    "${searchField.displayName}：请尝试更短的关键词或切换搜索字段"
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
@@ -986,7 +1377,12 @@ private fun ElementCard(
     sortValue: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    Card(
+    val accent = if (element.category == ElementCategory.UNKNOWN) {
+        MaterialTheme.colorScheme.outline
+    } else {
+        element.category.color
+    }
+    Column(
         modifier = modifier
             .pressScale(interactionSource)
             .clickable(
@@ -995,24 +1391,20 @@ private fun ElementCard(
             ) {
                 onClick(element)
             },
-        shape = RoundedCornerShape(8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 58.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ListSymbolBadge(
                 symbol = element.symbol,
-                color = element.category.color,
+                color = accent,
                 darkSurface = darkSurface,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     if (rank != null) {
@@ -1021,6 +1413,8 @@ private fun ElementCard(
                         "${element.atomicNumber} · ${element.nameZh}"
                     },
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     if (sortField != null) {
@@ -1031,9 +1425,14 @@ private fun ElementCard(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onFavorite) {
+            IconButton(
+                onClick = onFavorite,
+                modifier = Modifier.size(40.dp),
+            ) {
                 Icon(
                     if (favorite) Icons.Default.Star else Icons.Outlined.StarBorder,
                     contentDescription = if (favorite) {
@@ -1049,6 +1448,10 @@ private fun ElementCard(
                 )
             }
         }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = accent.copy(alpha = 0.52f),
+        )
     }
 }
 

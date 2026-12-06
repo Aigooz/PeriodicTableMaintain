@@ -1,6 +1,7 @@
 package io.github.periodictable.maintain.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ReferenceTableLayoutTest {
@@ -101,8 +102,8 @@ class ReferenceTableLayoutTest {
 
         val parsed = parseIndicatorReferenceRow(columns, row)
 
-        assertEquals(8.2, parsed.phMin, 0.0)
-        assertEquals(10.0, parsed.phMax, 0.0)
+        assertEquals(8.2, parsed.phMin ?: 0.0, 0.0)
+        assertEquals(10.0, parsed.phMax ?: 0.0, 0.0)
         assertEquals("无色", parsed.acidColor)
         assertEquals("粉红色", parsed.baseColor)
     }
@@ -130,6 +131,95 @@ class ReferenceTableLayoutTest {
         assertEquals(-0.7618, compact?.potentialV ?: 0.0, 0.0)
         assertEquals("1", ranked?.rank)
         assertEquals(-0.7618, ranked?.potentialV ?: 0.0, 0.0)
+    }
+
+    @Test
+    fun potentialSeriesRunsFromHighestToLowestStandardPotential() {
+        val rows = listOf(
+            PotentialRowData("zinc", "", "Zn²⁺ + 2e⁻ ⇌ Zn", -0.7618, ""),
+            PotentialRowData("hydrogen", "", "2H⁺ + 2e⁻ ⇌ H₂", 0.0, ""),
+            PotentialRowData("aluminium", "", "Al³⁺ + 3e⁻ ⇌ Al", -1.662, ""),
+        )
+
+        val sorted = sortPotentialRowsByDescending(rows)
+
+        assertEquals(
+            listOf("hydrogen", "zinc", "aluminium"),
+            sorted.map { it.id },
+        )
+    }
+
+    @Test
+    fun metalActivityAndStandardElectrodePotentialUseDistinctViews() {
+        val activity = ReferenceTable(
+            id = "activity-series",
+            categoryId = "electrochemistry",
+            title = "金属活动性顺序",
+            description = "测试",
+            columns = emptyList(),
+            rows = emptyList(),
+        )
+        val potential = ReferenceTable(
+            id = "electrode-potential",
+            categoryId = "electrochemistry",
+            title = "标准电极电位",
+            description = "测试",
+            columns = emptyList(),
+            rows = emptyList(),
+        )
+
+        assertEquals(ReferenceDisplayMode.METAL_ACTIVITY_SERIES, activity.resolvedDisplayMode())
+        assertEquals(ReferenceDisplayMode.POTENTIAL_SERIES, potential.resolvedDisplayMode())
+    }
+
+    @Test
+    fun metalActivityRowsKeepRankAndElementSemantics() {
+        val columns = listOf(
+            ReferenceColumn("rank", "次序", numeric = true),
+            ReferenceColumn("symbol", "元素"),
+            ReferenceColumn("name", "中文名"),
+        )
+        val row = ReferenceRow(
+            id = "activity-zn",
+            header = "Zn · 锌",
+            cells = listOf("5", "Zn", "锌"),
+        )
+
+        val parsed = parseMetalActivityRow(columns, row)
+
+        assertEquals("5", parsed.rank)
+        assertEquals("Zn", parsed.symbol)
+        assertEquals("锌", parsed.nameZh)
+    }
+
+    @Test
+    fun metricViewsRequireAnExplicitNumericColumn() {
+        val neutronColumns = listOf(
+            ReferenceColumn("element", "元素"),
+            ReferenceColumn("sigma", "截面 / b", numeric = true),
+            ReferenceColumn("note", "说明"),
+        )
+        val qualitativeColumns = listOf(
+            ReferenceColumn("target", "目标"),
+            ReferenceColumn("observation", "现象"),
+        )
+
+        assertEquals(1, referenceMetricColumnIndex(neutronColumns) ?: -1)
+        assertNull(referenceMetricColumnIndex(qualitativeColumns))
+    }
+
+    @Test
+    fun zeroMetricValuesDoNotRenderAsPositiveBars() {
+        assertEquals(0f, referenceMetricBarFraction(0.0, 10.0), 0f)
+        assertEquals(0.5f, referenceMetricBarFraction(-5.0, 10.0), 0f)
+        assertEquals(1f, referenceMetricBarFraction(12.0, 10.0), 0f)
+    }
+
+    @Test
+    fun invalidIndicatorRangeDoesNotBecomeAPlausibleFallback() {
+        assertNull(validIndicatorPhBounds(9.0, 8.0))
+        assertNull(validIndicatorPhBounds(null, 8.0))
+        assertNull(validIndicatorPhBounds(0.0, 14.1))
     }
 
     @Test
