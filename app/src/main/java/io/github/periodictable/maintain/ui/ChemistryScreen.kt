@@ -120,7 +120,7 @@ fun ChemistryScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "${compounds.size} 种常用有机与无机物质 · 离线索引",
+                            "${compounds.size} 种有机与无机化学物质 · 离线索引",
                             style = MaterialTheme.typography.labelMedium,
                             color = headerContentColor.copy(alpha = 0.74f),
                         )

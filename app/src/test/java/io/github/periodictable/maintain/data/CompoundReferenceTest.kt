@@ -13,9 +13,18 @@ class CompoundReferenceTest {
 
         assertEquals(0, data.rejectedRecords)
         assertTrue(data.rejections.isEmpty())
-        assertEquals(92, data.compounds.size)
-        assertEquals(46, data.compounds.count { it.kind == CompoundKind.INORGANIC })
-        assertEquals(46, data.compounds.count { it.kind == CompoundKind.ORGANIC })
+        assertTrue(
+            "expected a large offline compound library, found ${data.compounds.size}",
+            data.compounds.size >= 1200,
+        )
+        assertTrue(
+            "expected broad inorganic coverage",
+            data.compounds.count { it.kind == CompoundKind.INORGANIC } >= 900,
+        )
+        assertTrue(
+            "expected broad organic coverage",
+            data.compounds.count { it.kind == CompoundKind.ORGANIC } >= 200,
+        )
         assertEquals(data.compounds.size, data.compounds.map { it.id }.distinct().size)
     }
 

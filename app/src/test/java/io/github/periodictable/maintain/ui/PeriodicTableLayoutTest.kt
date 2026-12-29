@@ -131,6 +131,28 @@ class PeriodicTableLayoutTest {
         assertEquals(listOf(1, 2, 3), state.elements.map { it.atomicNumber })
     }
 
+    @Test
+    fun iupacGroupCoordinatesDoNotDependOnStaleShortFormData() {
+        assertEquals(1, iupacGroupForAtomicNumber(1))
+        assertEquals(18, iupacGroupForAtomicNumber(2))
+        assertEquals(13, iupacGroupForAtomicNumber(13))
+        assertEquals(14, iupacGroupForAtomicNumber(14))
+        assertEquals(15, iupacGroupForAtomicNumber(15))
+        assertEquals(16, iupacGroupForAtomicNumber(16))
+        assertEquals(17, iupacGroupForAtomicNumber(17))
+        assertEquals(18, iupacGroupForAtomicNumber(18))
+        assertEquals(3, iupacGroupForAtomicNumber(21))
+        assertEquals(13, iupacGroupForAtomicNumber(31))
+        assertNull(iupacGroupForAtomicNumber(57))
+        assertNull(iupacGroupForAtomicNumber(71))
+        assertEquals(4, iupacGroupForAtomicNumber(72))
+        assertNull(iupacGroupForAtomicNumber(89))
+        assertEquals(4, iupacGroupForAtomicNumber(104))
+        assertEquals(18, iupacGroupForAtomicNumber(118))
+        assertNull(iupacGroupForAtomicNumber(0))
+        assertNull(iupacGroupForAtomicNumber(119))
+    }
+
     private fun ShortFormCell.atomicNumber(): Int? =
         (this as? ShortFormCell.ElementCell)?.atomicNumber
 

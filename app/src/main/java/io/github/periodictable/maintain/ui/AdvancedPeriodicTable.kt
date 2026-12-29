@@ -815,7 +815,8 @@ internal fun IupacTableLayout(
             elements.filter { it.atomicNumber !in 57..71 && it.atomicNumber !in 89..103 }
                 .filter { it.period in 1..7 }
                 .forEach { element ->
-                    val column = element.group ?: return@forEach
+                    val column = iupacGroupForAtomicNumber(element.atomicNumber)
+                        ?: return@forEach
                     if (column !in 1..18) return@forEach
                     val row = element.period - 1
                     if (row in 0 until 7) {
@@ -1566,7 +1567,9 @@ private fun GroupedPeriodicTableLayout(
         elements.filter { it.atomicNumber in 89..103 }
     }
     val scroll = rememberScrollState()
-    val byColumn = remember(mainElements) { mainElements.groupBy { it.group ?: 0 } }
+    val byColumn = remember(mainElements) {
+        mainElements.groupBy { iupacGroupForAtomicNumber(it.atomicNumber) ?: 0 }
+    }
     val columnCount = 18
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     val minimumCellWidth = (38f + (fontScale - 1f) * 12f).dp
@@ -2098,6 +2101,30 @@ internal fun shortAtomicNumber(period: Int, group: Int): Int? =
         ?.cells
         ?.getOrNull(group - 1)
         ?.let { cell -> (cell as? ShortFormCell.ElementCell)?.atomicNumber }
+
+/**
+ * Resolves the 18-column IUPAC group directly from the atomic number.
+ * Data files have historically mixed old short-form group numbers (3-8) with
+ * IUPAC group numbers (13-18) in period 3, so grid placement must not depend
+ * on the stored field alone.
+ */
+internal fun iupacGroupForAtomicNumber(atomicNumber: Int): Int? = when (atomicNumber) {
+    1 -> 1
+    2 -> 18
+    in 3..4 -> atomicNumber - 2
+    in 5..10 -> atomicNumber + 8
+    in 11..12 -> atomicNumber - 10
+    in 13..18 -> atomicNumber
+    in 19..36 -> atomicNumber - 18
+    in 37..54 -> atomicNumber - 36
+    in 55..56 -> atomicNumber - 54
+    in 57..71 -> null
+    in 72..86 -> atomicNumber - 68
+    in 87..88 -> atomicNumber - 86
+    in 89..103 -> null
+    in 104..118 -> atomicNumber - 100
+    else -> null
+}
 
 internal const val SHORT_FORM_COLUMNS = 10
 
