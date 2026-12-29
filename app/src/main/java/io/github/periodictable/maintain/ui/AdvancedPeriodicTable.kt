@@ -804,11 +804,17 @@ internal fun IupacTableLayout(
     val horizontalGap = 1.dp
     val verticalGap = 1.dp
     val columnCount = 18
-    // Keep the table legible at its default scale. The viewport scrolls and
-    // the surrounding canvas handles pinch zoom, so fitting 18 columns into a
-    // phone width would make symbols unreadably small.
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.75f)
-    val cellWidth = (66f + (fontScale - 1f) * 18f).dp
+    // Fit all 18 IUPAC columns into the viewport so the default view shows the
+    // whole table instead of an oversized, overflowing fragment. The
+    // surrounding canvas provides pinch-zoom for reading detail, and the cell
+    // renderer scales its own typography to the measured cell size.
+    val usableWidth =
+        (availableWidth.value - horizontalGap.value * (columnCount - 1))
+            .coerceAtLeast(columnCount * 15f)
+    val cellWidth = (usableWidth / columnCount)
+        .coerceIn(15f * fontScale, 58f)
+        .dp
 
     val baseRows = remember(elements) {
         arrayOfNulls<Element>(18 * 7).also { rows ->
@@ -827,7 +833,7 @@ internal fun IupacTableLayout(
         }
 
     val actualCellWidth = cellWidth
-    val rowHeight = (54f + (fontScale - 1f) * 14f).dp
+    val rowHeight = (cellWidth.value * 1.24f).coerceIn(22f, 60f).dp
     val tableWidth = actualCellWidth * 18 + horizontalGap * 17
     val horizontalScroll = rememberScrollState()
 
@@ -933,6 +939,12 @@ internal fun IupacTableLayout(
                         tableWidth = tableWidth,
                     )
                 }
+                Spacer(Modifier.height(10.dp))
+                CategoryLegend(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
             }
         }
         Box(
@@ -947,6 +959,36 @@ internal fun IupacTableLayout(
                 contentWidth = tableWidth,
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryLegend(modifier: Modifier = Modifier) {
+    val categories = ElementCategory.entries
+        .filter { it != ElementCategory.UNKNOWN }
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        categories.forEach { category ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(category.color.copy(alpha = 0.85f)),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = category.displayName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1224,29 +1266,20 @@ private fun SeriesPlaceholderCell(
                 text = label,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.sp,
-                    lineHeight = 9.sp,
+                    fontSize = 7.sp,
+                    lineHeight = 8.sp,
                 ),
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
             )
-            Icon(
-                imageVector = if (expanded) {
-                    Icons.Default.ExpandLess
-                } else {
-                    Icons.Default.ExpandMore
-                },
-                contentDescription = null,
-                modifier = Modifier.size(10.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            )
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 7.sp,
-                    lineHeight = 8.sp,
+                    fontSize = 6.sp,
+                    lineHeight = 7.sp,
                 ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
             )
@@ -1985,6 +2018,43 @@ private fun PeriodicElementCell(
                 val inset = horizontalInset.toPx()
                 val availableTextWidth =
                     (size.width - inset * 2f).roundToInt().coerceAtLeast(1)
+                // For the compact grid cells the available size can shrink to
+                // fit all 18 columns on a phone, so derive typography from the
+                // measured cell width instead of fixed sp values.
+                fun widthSp(fraction: Float) =
+                    (size.width * fraction / density / fontScale).sp
+                val effectiveNumberStyle = if (compact) {
+                    numberStyle.copy(
+                        fontSize = widthSp(0.19f),
+                        lineHeight = widthSp(0.21f),
+                    )
+                } else {
+                    numberStyle
+                }
+                val effectiveSymbolStyle = if (compact) {
+                    symbolStyle.copy(
+                        fontSize = widthSp(0.46f),
+                        lineHeight = widthSp(0.50f),
+                    )
+                } else {
+                    symbolStyle
+                }
+                val effectiveNameStyle = if (compact) {
+                    nameStyle.copy(
+                        fontSize = widthSp(0.25f),
+                        lineHeight = widthSp(0.27f),
+                    )
+                } else {
+                    nameStyle
+                }
+                val effectiveSubtitleStyle = if (compact) {
+                    subtitleStyle.copy(
+                        fontSize = widthSp(0.15f),
+                        lineHeight = widthSp(0.17f),
+                    )
+                } else {
+                    subtitleStyle
+                }
                 fun measured(
                     text: String,
                     style: androidx.compose.ui.text.TextStyle,
@@ -1997,21 +2067,26 @@ private fun PeriodicElementCell(
                     constraints = Constraints(maxWidth = maxWidth),
                 )
 
-                val numberLayout = measured(element.atomicNumber.toString(), numberStyle)
+                val numberLayout =
+                    measured(element.atomicNumber.toString(), effectiveNumberStyle)
                 val subtitleLayout = subtitle?.let {
                     measured(
                         text = it,
-                        style = subtitleStyle,
+                        style = effectiveSubtitleStyle,
                         maxWidth = maxOf(
                             1,
                             (size.width - numberLayout.size.width - inset * 3f).roundToInt(),
                         ),
                     )
                 }
-                val symbolLayout = measured(element.symbol, symbolStyle)
-                val nameLayout = measured(element.nameZh, nameStyle)
+                val symbolLayout = measured(element.symbol, effectiveSymbolStyle)
+                val nameLayout = measured(element.nameZh, effectiveNameStyle)
                 val numberTop = 0.5.dp.toPx()
-                val symbolOffset = 4.dp.toPx()
+                val symbolOffset = if (compact) {
+                    (size.height * 0.05f)
+                } else {
+                    4.dp.toPx()
+                }
                 val nameBottom = 1.dp.toPx()
                 val underlineWidth = 2.dp.toPx()
                 onDrawBehind {

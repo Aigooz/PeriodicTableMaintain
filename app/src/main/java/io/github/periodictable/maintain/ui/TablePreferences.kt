@@ -75,7 +75,7 @@ data class PeriodicTablePreferences(
         const val PERSISTENCE_VERSION = 1
         const val MIN_ZOOM = 0.6f
         const val MAX_ZOOM = 5f
-        const val DEFAULT_ZOOM = 1.15f
+        const val DEFAULT_ZOOM = 1f
 
         fun fromStorageString(raw: String?): PeriodicTablePreferences {
             if (raw.isNullOrBlank()) return PeriodicTablePreferences()

@@ -15,7 +15,7 @@ class TablePreferencesTest {
         assertEquals(PeriodicTableForm.IUPAC, preferences.form)
         assertTrue(preferences.lanthanidesExpanded)
         assertTrue(preferences.actinidesExpanded)
-        assertEquals(1.15f, preferences.zoom)
+        assertEquals(PeriodicTablePreferences.DEFAULT_ZOOM, preferences.zoom)
     }
 
     @Test
