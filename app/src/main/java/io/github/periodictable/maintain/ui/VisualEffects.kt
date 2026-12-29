@@ -24,102 +24,46 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * A restrained technical atmosphere for the periodic-table header. The static
- * geometry preserves the light effect without keeping a canvas invalidating
- * continuously while the user reads the table.
+ * A quiet, data-first header wash: a faint vertical measurement grid, a single
+ * bottom hairline, and one soft accent glow. Earlier versions drew drifting
+ * dots and scan lines, which added motion noise over the table data.
  */
 @Composable
 internal fun PeriodicHeaderBackdrop(
     modifier: Modifier = Modifier,
     accent: Color = Color(0xFFFFC857),
 ) {
-    val ink = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
-        Color.White
-    } else {
-        Color.Black
-    }
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val ink = if (darkSurface) Color.White else Color.Black
     Canvas(modifier) {
-        val drift = 0.35f
-        val gridAlpha = if (ink == Color.White) 0.045f else 0.055f
+        val lineAlpha = if (darkSurface) 0.020f else 0.030f
         val stepX = size.width / 18f
-        val stepY = size.height / 7f
         for (index in 0..18) {
             val x = index * stepX
             drawLine(
-                color = ink.copy(alpha = gridAlpha),
+                color = ink.copy(alpha = lineAlpha),
                 start = Offset(x, 0f),
                 end = Offset(x, size.height),
                 strokeWidth = 1f,
             )
         }
-        for (index in 0..7) {
-            val y = index * stepY
-            drawLine(
-                color = ink.copy(alpha = gridAlpha),
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = 1f,
-            )
-        }
-        repeat(16) { index ->
-            val angle = index * 0.73f + drift * 0.6f
-            val x = size.width * (0.08f + ((index * 0.137f + drift * 0.035f) % 0.84f))
-            val y = size.height * (0.12f + ((index * 0.183f) % 0.72f))
-            drawCircle(
-                color = ink.copy(alpha = 0.18f),
-                radius = (1.2f + (index % 3) * 0.45f).dp.toPx(),
-                center = Offset(
-                    x + cos(angle).toFloat() * 3.dp.toPx(),
-                    y + sin(angle).toFloat() * 2.dp.toPx(),
-                ),
-            )
-        }
-        repeat(7) { index ->
-            val startX = size.width * ((index * 0.173f + drift * 0.06f) % 1f)
-            val startY = size.height * (0.16f + index * 0.105f)
-            val length = (26.dp.toPx() + (index % 3) * 14.dp.toPx())
-            drawLine(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        ink.copy(alpha = 0.16f),
-                        Color.Transparent,
-                    ),
-                ),
-                start = Offset(startX, startY),
-                end = Offset(startX + length, startY),
-                strokeWidth = 0.8.dp.toPx(),
-            )
-        }
-        val scanY = size.height * (0.12f + drift * 0.76f)
         drawLine(
-            brush = Brush.horizontalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    accent.copy(alpha = 0.0f),
-                    accent.copy(alpha = 0.34f),
-                    accent.copy(alpha = 0.0f),
-                    Color.Transparent,
-                ),
-            ),
-            start = Offset(0f, scanY),
-            end = Offset(size.width, scanY),
-            strokeWidth = 1.2.dp.toPx(),
+            color = ink.copy(alpha = lineAlpha * 2.4f),
+            start = Offset(0f, size.height - 0.5.dp.toPx()),
+            end = Offset(size.width, size.height - 0.5.dp.toPx()),
+            strokeWidth = 1f,
         )
         drawRect(
-            brush = Brush.verticalGradient(
+            brush = Brush.radialGradient(
                 colors = listOf(
-                    accent.copy(alpha = 0.10f),
-                    Color.Transparent,
+                    accent.copy(alpha = if (darkSurface) 0.10f else 0.07f),
                     Color.Transparent,
                 ),
+                center = Offset(size.width * 0.14f, 0f),
+                radius = size.width * 0.65f,
             ),
-            topLeft = Offset(0f, scanY - 18.dp.toPx()),
-            size = androidx.compose.ui.geometry.Size(size.width, 36.dp.toPx()),
         )
     }
 }

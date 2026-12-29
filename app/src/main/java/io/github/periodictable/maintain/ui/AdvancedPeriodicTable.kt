@@ -1920,11 +1920,14 @@ private fun PeriodicElementCell(
     } else {
         element.category.color
     }
-    val container = if (darkSurface) {
-        Color.Transparent
-    } else {
-        categoryColor.copy(alpha = if (highlighted) 0.09f else 0.045f)
-    }
+    val container = categoryColor.copy(
+        alpha = when {
+            darkSurface && highlighted -> 0.22f
+            darkSurface -> 0.12f
+            highlighted -> 0.09f
+            else -> 0.045f
+        },
+    )
     val subtitle = metricValue(element, metric)
         ?.trim()
         ?.takeIf { it.isNotEmpty() && it != "—" }
@@ -1939,12 +1942,12 @@ private fun PeriodicElementCell(
             fontSize = 22.sp,
             lineHeight = 24.sp,
             color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
         )
     } else {
         MaterialTheme.typography.titleSmall.copy(
             color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
         )
     }
     val nameStyle = MaterialTheme.typography.labelSmall.copy(

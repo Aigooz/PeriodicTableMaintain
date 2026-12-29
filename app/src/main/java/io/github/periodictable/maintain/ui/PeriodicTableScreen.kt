@@ -245,7 +245,7 @@ fun PeriodicTableScreen(
                         IconButton(
                             onClick = { onViewModeChange(!showGrid) },
                             enabled = canSwitchView,
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 if (showGrid) {
@@ -258,7 +258,7 @@ fun PeriodicTableScreen(
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
                             )
                         }
-                        Spacer(Modifier.width(40.dp))
+                        Spacer(Modifier.width(48.dp))
                         Column(
                             modifier = Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -271,17 +271,17 @@ fun PeriodicTableScreen(
                                     fontSize = 22.sp,
                                     lineHeight = 26.sp,
                                 ),
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = headerContentColor,
                                 maxLines = 1,
                             )
                             Text(
-                                "专业版 · 1–118",
+                                "1–118 元素 · 离线数据",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 11.sp,
                                     lineHeight = 14.sp,
                                 ),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
                         }
@@ -297,7 +297,7 @@ fun PeriodicTableScreen(
                                         searchPanelOpen = !searchPanelOpen
                                     }
                                 },
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
                                     if (searchExpanded) {
@@ -312,7 +312,7 @@ fun PeriodicTableScreen(
                             Box {
                                 IconButton(
                                     onClick = { toolsMenuExpanded = true },
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(48.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.MoreVert,
