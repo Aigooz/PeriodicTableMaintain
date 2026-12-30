@@ -30,7 +30,7 @@
 - 最新 Release API：`https://api.github.com/repos/Aigooz/PeriodicTableMaintain/releases/latest`
 - Release 资产：`update.json` 与 `periodic-table-maintain-debug.apk`
 
-当前应用会在启动约 1.2 秒后检查更新；如果上次成功检查距今不足 24 小时，则跳过。用户也可在“关于与隐私”中主动点击“检查更新”。自动检查失败时不会弹出下载页，手动检查失败会显示具体原因。检查阶段读取最新非草稿、非预发布 Release 和 `update.json`，按 `versionCode` 判断是否有新版本；`2.0.0-debug` 的 versionCode 4 能发现并下载 versionCode 5 的 `2.1.0-debug`。
+当前应用会在启动约 1.2 秒后检查更新；如果上次成功检查距今不足 24 小时，则跳过。用户也可在“关于与隐私”中主动点击“检查更新”。自动检查失败时不会弹出下载页，手动检查失败会显示具体原因。检查阶段读取最新非草稿、非预发布 Release 和 `update.json`，按 `versionCode` 判断是否有新版本；`2.0.0` 的 versionCode 4 能发现并下载 versionCode 5 的 `2.1.0`。
 
 `update.json` 可选择提供 `downloadMirrorUrl`（单个字符串）或 `downloadMirrorUrls`（字符串数组）。镜像必须是非 GitHub 的公开 DNS 域名、HTTPS、默认 443 端口，且不得包含用户信息、查询参数或片段；如构建配置了 `UPDATE_MIRROR_HOST`，镜像域名还必须与其完全一致。下载顺序是清单中的镜像、GitHub Release 资产、GitHub API 资产回退；重定向同样受 GitHub 和本次已验证镜像主机限制。仓库不内置任何第三方镜像地址。
 
@@ -38,7 +38,7 @@
 
 清单 `schemaVersion` 仍为 1。新客户端把缺失 `schemaVersion` 的旧清单视为 schema 1，未知字段忽略，因此当前清单新增可选镜像字段不会影响 versionCode 4 的旧客户端。
 
-首次从 `1.0.0-debug` 升级需要手动安装一次带更新入口的 `1.1.1-debug`。从该版本起，后续同包名、同签名 Debug 测试包可在应用内更新。不同 Debug 证书仍会被 Android 拒绝覆盖安装。
+首次从 `1.0.0` 升级需要手动安装一次带更新入口的 `1.1.1`。从该版本起，后续同包名、同签名 Debug 测试包可在应用内更新。不同 Debug 证书仍会被 Android 拒绝覆盖安装。
 
 ## 原版笔记迁移
 
@@ -62,7 +62,7 @@ python -B .\scripts\convert_legacy_notes.py `
 
 - Debug 包名：`io.github.periodictable.maintain.debug`
 - 源码中的发布包名：`io.github.periodictable.maintain`
-- 当前 Debug 版本：`5 / 2.1.0-debug`
+- 当前 Debug 版本：`12 / 2.1.7`（版本号遵循语义化版本 `主.次.修订`，Debug 与 Release 共用版本号，靠 `.debug` 包名区分；规则见 [VERSIONING.md](VERSIONING.md)）
 - 当前交付物是 **Debug 签名**，只用于本地评审和测试。
 - 它使用独立签名、独立包名，不能覆盖安装、升级或以原 `august.mendeleev.pro` 身份发布。
 - 不同机器或 CI 生成的 Debug 证书可能不同；只有同一证书签出的 `.debug` 包才能覆盖升级。
@@ -118,17 +118,17 @@ Debug 产物静态门禁：
 ```powershell
 .\scripts\create-update-manifest.ps1 `
   -ApkPath .\dist\periodic-table-maintain-debug.apk `
-  -VersionCode 5 `
-  -VersionName 2.1.0-debug `
-  -ReleaseNotesPath .\release-notes\v2.1.0.md
+  -VersionCode 12 `
+  -VersionName 2.1.7 `
+  -ReleaseNotesPath .\release-notes\v2.1.7.md
 
 .\scripts\publish-release-safe.ps1 `
-  -Tag v2.1.0 `
-  -VersionCode 5 `
-  -VersionName 2.1.0-debug `
+  -Tag v2.1.7 `
+  -VersionCode 12 `
+  -VersionName 2.1.7 `
   -Mode Debug `
   -ApkPath .\dist\periodic-table-maintain-debug.apk `
-  -ReleaseNotesPath .\release-notes\v2.1.0.md `
+  -ReleaseNotesPath .\release-notes\v2.1.7.md `
   -ExpectedSignerSha256 $env:DEBUG_CERT_SHA256 `
   -DryRun
 ```

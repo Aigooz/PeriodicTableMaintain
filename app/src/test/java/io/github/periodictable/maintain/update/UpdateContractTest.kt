@@ -28,7 +28,7 @@ class UpdateContractTest {
             release = GitHubReleaseParser.parseRelease(releaseJson()),
             manifestJson = manifestJson(
                 versionCode = 5,
-                versionName = "2.1.0-debug",
+                versionName = "2.1.0",
             ),
             currentVersionCode = 1,
             applicationId = "io.github.periodictable.maintain.debug",
@@ -47,7 +47,7 @@ class UpdateContractTest {
             release = GitHubReleaseParser.parseRelease(releaseJson()),
             manifestJson = manifestJson(
                 versionCode = 5,
-                versionName = "2.1.0-debug",
+                versionName = "2.1.0",
             ),
             currentVersionCode = 4,
             applicationId = "io.github.periodictable.maintain.debug",
@@ -500,7 +500,7 @@ class UpdateContractTest {
         applicationId: String = "io.github.periodictable.maintain.debug",
         sha256: String = this.sha256,
         versionCode: Int = 2,
-        versionName: String = "1.1.0-debug",
+        versionName: String = "1.1.0",
         schemaVersion: Int = CURRENT_UPDATE_SCHEMA_VERSION,
         includeSchemaVersion: Boolean = true,
         downloadMirrorUrl: String? = null,

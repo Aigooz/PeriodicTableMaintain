@@ -6,7 +6,7 @@
 
 仓库原有的 `scripts/publish-github-release.ps1` 已被另一项更新交付工作修改并冻结。审计确认它仍硬编码 Debug 身份、未绑定干净工作树与 `HEAD`、没有发布参数化的生产签名门禁，也没有镜像策略。因此不要把原脚本用于生产发布；保留它仅为兼容现有历史流程。本文件记录的流程全部使用 `publish-release-safe.ps1`。
 
-当前构建元数据为 versionCode `5`、versionName `2.1.0`；Debug 变体实际为 `io.github.periodictable.maintain.debug` / `2.1.0-debug`。2.1.0 仍按预览版处理：仓库中的公开流程可发布明确标注的 Debug 测试包，但生产发布必须改用独立 release keystore、release 包名和 `-Mode Release` 门禁。
+当前构建元数据为 versionCode `12`、versionName `2.1.7`（语义化版本 `主.次.修订`，规则见 [VERSIONING.md](../VERSIONING.md)）；Debug 变体实际为 `io.github.periodictable.maintain.debug` / `2.1.7`，与 Release 共用同一版本号，靠 `.debug` 包名和 Debug APK 资产名区分。2.1.7 仍按预览版处理：仓库中的公开流程可发布明确标注的 Debug 测试包，但生产发布必须改用独立 release keystore、release 包名和 `-Mode Release` 门禁。
 
 ## 发布前固定事实
 
@@ -14,7 +14,7 @@
 
 - 工作树完全干净。`git status --porcelain=v1 --untracked-files=normal` 必须为空；`-DryRun` 也执行同一检查。
 - 发布标签已经创建、已经推送到 GitHub，并且标签解析出的 commit 与本地 `HEAD` 完全相同。
-- `Tag` 与版本一致。生产版为 `v<VersionName>`；Debug 版先去掉末尾 `-debug`，再加 `v`。例如当前 `2.1.0-debug` 对应 `v2.1.0`。
+- `Tag` 与版本一致，统一为 `v<VersionName>`（`VersionName` 是纯语义化版本，如 `2.1.7` 对应 `v2.1.7`，Debug 与 Release 相同）。
 - `VersionCode`、`VersionName`、`applicationId` 和 APK 资产名与当前 commit 的 `app/build.gradle.kts` 一致。
 - APK 由同一个干净 commit 构建。脚本会重新读取 APK 的实际包名、版本、SDK、组件、权限、随包文档、ZIP 对齐和签名证书。
 - 生产模式必须显式提供发布证书 SHA-256；缺失时立即失败，不允许回退到 Debug 证书。
@@ -37,14 +37,14 @@ Debug 发布：
 
 - `-Mode Debug`
 - 包名必须以 `.debug` 结尾
-- `VersionName` 必须以 `-debug` 结尾
+- `VersionName` 必须是合法语义化版本（`主.次.修订`，仅数字），与 Release 共用，不带后缀
 - APK 资产名默认取 Debug 构建配置，且必须包含 `debug`
 
 生产发布：
 
 - `-Mode Release`
 - 包名不得以 `.debug` 结尾
-- `VersionName` 不得以 `-debug` 结尾
+- `VersionName` 必须是合法语义化版本（`主.次.修订`，仅数字），不带后缀
 - APK 资产名不得包含 `debug`
 - `-ExpectedSignerSha256` 必填
 - `verify-release.ps1` 会拒绝 `CN=Android Debug`、`android:debuggable=true` 和多签名者 APK
@@ -114,7 +114,7 @@ $env:PERIODIC_TABLE_MIRROR_HOST = "<exact-dns-host-from-secret-store>"
 
 网络访问目标为 GitHub 发布 API/资产，或清单明确声明且通过上述校验的镜像。应用不收集设备使用数据，也不因更新检查上传本地笔记或用户资料。应用内“隐私说明”、README 与本文件均记录同一行为：启动后按 24 小时间隔自动检查，手动检查可随时发起，自动检查不会下载或安装更新。
 
-`schemaVersion` 保持为 1，新增镜像字段是可忽略的可选字段。当前客户端也把缺失 `schemaVersion` 的旧 schema-1 清单视为版本 1。因此 versionCode 4 的 `2.0.0-debug` 仍可发现 versionCode 5 的 `2.1.0-debug`，前提是 Release 已发布、非草稿、非预发布，且包名/证书可覆盖升级。
+`schemaVersion` 保持为 1，新增镜像字段是可忽略的可选字段。当前客户端也把缺失 `schemaVersion` 的旧 schema-1 清单视为版本 1。因此 versionCode 4 的 `2.0.0` 仍可发现 versionCode 5 的 `2.1.0`，前提是 Release 已发布、非草稿、非预发布，且包名/证书可覆盖升级。
 
 ## Dry Run
 
@@ -122,12 +122,12 @@ $env:PERIODIC_TABLE_MIRROR_HOST = "<exact-dns-host-from-secret-store>"
 
 ```powershell
 .\scripts\publish-release-safe.ps1 `
-  -Tag v2.1.0 `
-  -VersionCode 5 `
-  -VersionName 2.1.0-debug `
+  -Tag v2.1.7 `
+  -VersionCode 12 `
+  -VersionName 2.1.7 `
   -Mode Debug `
   -ApkPath .\dist\periodic-table-maintain-debug.apk `
-  -ReleaseNotesPath .\release-notes\v2.1.0.md `
+  -ReleaseNotesPath .\release-notes\v2.1.7.md `
   -ExpectedSignerSha256 $env:DEBUG_CERT_SHA256 `
   -DryRun
 ```

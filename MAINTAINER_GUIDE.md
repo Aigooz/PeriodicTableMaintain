@@ -96,7 +96,7 @@ Python 转换器属于维护工具，不进入 APK 运行时；应用本身不�
 9. `pwsh -NoProfile -File .\scripts\verify-release.ps1 -Mode Release -ApkPath <release-apk> -ExpectedVersionCode <code> -ExpectedVersionName <name> -ExpectedSignerSha256 <fingerprint>`（仅正式签名包）
 10. 模拟器的字体/横屏/Widget/笔记/搜索、草稿进程恢复、备份导出/导入、GitHub 更新完整下载与系统安装验收
 
-`verify-release.ps1` 未传版本参数时，Debug 默认核对 `3` / `1.1.1-debug`，Release 默认核对 `3` / `1.1.1`；发布其他版本时应显式传入 `-ExpectedVersionCode` 和 `-ExpectedVersionName`。
+`verify-release.ps1` 未传版本参数时默认核对 `12` / `2.1.7`（Debug 与 Release 共用语义化版本号，规则见 `VERSIONING.md`）；发布其他版本时应显式传入 `-ExpectedVersionCode` 和 `-ExpectedVersionName`。
 
 对真实设备进行 TalkBack 检查；没有实际启用读屏时，不要声称无障碍流程已通过完整验收。
 

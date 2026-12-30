@@ -5,7 +5,7 @@ $scriptPath = Join-Path $PSScriptRoot "..\verify-release.ps1"
 $script:TestFailures = [System.Collections.Generic.List[string]]::new()
 $script:TestCount = 0
 $script:BaselineBadging = @(
-    "package: name='io.github.periodictable.maintain.debug' versionCode='2' versionName='1.1.0-debug' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'"
+    "package: name='io.github.periodictable.maintain.debug' versionCode='2' versionName='1.1.0' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'"
     "minSdkVersion:'23'"
     "targetSdkVersion:'36'"
     "uses-permission: name='android.permission.INTERNET'"
@@ -215,7 +215,7 @@ Expect-NoThrow "baseline badging allows GitHub update permissions" {
         -Mode Debug `
         -ExpectedPackage "io.github.periodictable.maintain.debug" `
         -ExpectedVersionCode 2 `
-        -ExpectedVersionName "1.1.0-debug" `
+        -ExpectedVersionName "1.1.0" `
         -ExpectedMinSdk 23 `
         -ExpectedTargetSdk 36
 }
@@ -262,10 +262,21 @@ Expect-Throw "wrong version code is rejected" {
         -Mode Debug `
         -ExpectedPackage "io.github.periodictable.maintain.debug" `
         -ExpectedVersionCode 42 `
-        -ExpectedVersionName "1.1.0-debug" `
+        -ExpectedVersionName "1.1.0" `
         -ExpectedMinSdk 23 `
         -ExpectedTargetSdk 36
 } "versionCode 不匹配"
+
+Expect-Throw "non-semver version name is rejected" {
+    $null = Assert-BadgingContract `
+        -Badging $script:BaselineBadging `
+        -Mode Debug `
+        -ExpectedPackage "io.github.periodictable.maintain.debug" `
+        -ExpectedVersionCode 2 `
+        -ExpectedVersionName "1.1.0-debug" `
+        -ExpectedMinSdk 23 `
+        -ExpectedTargetSdk 36
+} "不符合 Semantic Versioning"
 
 Expect-Throw "extra permission is rejected" {
     $extraPermissionBadging = $script:BaselineBadging +
@@ -275,7 +286,7 @@ Expect-Throw "extra permission is rejected" {
         -Mode Debug `
         -ExpectedPackage "io.github.periodictable.maintain.debug" `
         -ExpectedVersionCode 2 `
-        -ExpectedVersionName "1.1.0-debug" `
+        -ExpectedVersionName "1.1.0" `
         -ExpectedMinSdk 23 `
         -ExpectedTargetSdk 36
 } "权限"

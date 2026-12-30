@@ -15,23 +15,23 @@ and fragments are rejected because release metadata is public.
 
 .EXAMPLE
 .\scripts\publish-release-safe.ps1 `
-  -Tag v2.1.0 `
-  -VersionCode 5 `
-  -VersionName 2.1.0-debug `
+  -Tag v2.1.7 `
+  -VersionCode 12 `
+  -VersionName 2.1.7 `
   -Mode Debug `
   -ApkPath .\dist\periodic-table-maintain-debug.apk `
-  -ReleaseNotesPath .\release-notes\v2.1.0.md `
+  -ReleaseNotesPath .\release-notes\v2.1.7.md `
   -ExpectedSignerSha256 <certificate-sha256> `
   -DryRun
 
 .EXAMPLE
 .\scripts\publish-release-safe.ps1 `
-  -Tag v2.1.0 `
-  -VersionCode 5 `
-  -VersionName 2.1.0 `
+  -Tag v2.1.7 `
+  -VersionCode 12 `
+  -VersionName 2.1.7 `
   -Mode Release `
   -ApkPath .\dist\periodic-table-maintain.apk `
-  -ReleaseNotesPath .\release-notes\v2.1.0.md `
+  -ReleaseNotesPath .\release-notes\v2.1.7.md `
   -ExpectedSignerSha256 <release-certificate-sha256> `
   -MirrorUrl $env:PERIODIC_TABLE_MIRROR_URL `
   -TrustedMirrorHost $env:PERIODIC_TABLE_MIRROR_HOST
@@ -179,13 +179,13 @@ function Get-BuildReleaseMetadata {
     $debugBlock = Get-GradleBlock -Text $gradleText -BlockName "debug"
 
     $buildVersionCode = [int](Get-RegExValue `
-        -Text $defaultConfig `
-        -Pattern "(?m)^[ \t]*versionCode[ \t]*=[ \t]*(?<value>\d+)[ \t]*$" `
-        -Description "defaultConfig.versionCode")
+        -Text $gradleText `
+        -Pattern "(?m)^[ \t]*val[ \t]+appVersionCode[ \t]*=[ \t]*(?<value>\d+)[ \t]*$" `
+        -Description "appVersionCode")
     $baseVersionName = Get-RegExValue `
-        -Text $defaultConfig `
-        -Pattern "(?m)^[ \t]*versionName[ \t]*=[ \t]*`"(?<value>[^`"]+)`"[ \t]*$" `
-        -Description "defaultConfig.versionName"
+        -Text $gradleText `
+        -Pattern "(?m)^[ \t]*val[ \t]+appVersionName[ \t]*=[ \t]*`"(?<value>[^`"]+)`"[ \t]*$" `
+        -Description "appVersionName"
     $baseApplicationId = Get-RegExValue `
         -Text $defaultConfig `
         -Pattern "(?m)^[ \t]*applicationId[ \t]*=[ \t]*`"(?<value>[^`"]+)`"[ \t]*$" `
@@ -200,26 +200,24 @@ function Get-BuildReleaseMetadata {
         -Pattern "(?m)^[ \t]*applicationIdSuffix[ \t]*=[ \t]*`"(?<value>[^`"]+)`"[ \t]*$" `
         -Description "debug.applicationIdSuffix" `
         -Optional
-    $versionNameSuffix = Get-RegExValue `
-        -Text $debugBlock `
-        -Pattern "(?m)^[ \t]*versionNameSuffix[ \t]*=[ \t]*`"(?<value>[^`"]+)`"[ \t]*$" `
-        -Description "debug.versionNameSuffix" `
-        -Optional
     $debugAssetName = Get-RegExValue `
         -Text $debugBlock `
         -Pattern '(?s)buildConfigField\(\s*"String"\s*,\s*"UPDATE_APK_ASSET_NAME"\s*,\s*"\\"(?<value>[^"\\]+)\\""\s*,?\s*\)' `
         -Description "debug UPDATE_APK_ASSET_NAME"
+
+    # Semantic Versioning: versionName MUST be MAJOR.MINOR.PATCH, digits only.
+    $semVerPattern = "^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"
+    Assert-Condition ($baseVersionName -match $semVerPattern) `
+        "appVersionName '$baseVersionName' is not Semantic Versioning (MAJOR.MINOR.PATCH, digits only)."
 
     $effectiveApplicationId = if ($Mode -eq "Debug") {
         $baseApplicationId + $applicationIdSuffix
     } else {
         $baseApplicationId
     }
-    $effectiveVersionName = if ($Mode -eq "Debug") {
-        $baseVersionName + $versionNameSuffix
-    } else {
-        $baseVersionName
-    }
+    # Debug shares the Semantic Version; ".debug" applicationId + debug APK
+    # asset name (never a version suffix) distinguish the variant.
+    $effectiveVersionName = $baseVersionName
     $effectiveAssetName = if ($Mode -eq "Debug") {
         $debugAssetName
     } else {
@@ -242,32 +240,23 @@ function Get-BuildReleaseMetadata {
     if ($Mode -eq "Debug") {
         Assert-Condition ($effectiveApplicationId -match "\.debug$") `
             "Debug releases must use a .debug applicationId."
-        Assert-Condition ($effectiveVersionName -match "-debug$") `
-            "Debug releases must use a -debug versionName suffix."
         Assert-Condition ($effectiveAssetName -match "(?i)debug") `
             "Debug releases must use a debug APK asset name."
     } else {
         Assert-Condition ($effectiveApplicationId -notmatch "\.debug$") `
             "Release mode refuses a .debug applicationId."
-        Assert-Condition ($effectiveVersionName -notmatch "-debug$") `
-            "Release mode refuses a -debug versionName."
         Assert-Condition ($effectiveAssetName -notmatch "(?i)debug") `
             "Release mode refuses a debug APK asset name."
     }
 
-    $tagVersionName = if ($Mode -eq "Debug") {
-        $effectiveVersionName.Substring(0, $effectiveVersionName.Length - $versionNameSuffix.Length)
-    } else {
-        $effectiveVersionName
-    }
-    $expectedTag = "v$tagVersionName"
+    $expectedTag = "v$effectiveVersionName"
     Assert-Condition ($Tag -ceq $expectedTag) `
         "Tag '$Tag' is not bound to release version '$expectedTag'."
     Assert-Condition ($Tag -match "^v[0-9A-Za-z][0-9A-Za-z._+-]*$") `
         "Tag contains unsupported characters: $Tag"
     Assert-Condition ($effectiveApplicationId -match "^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$") `
         "Invalid applicationId: $effectiveApplicationId"
-    Assert-Condition ($effectiveVersionName -match "^[0-9A-Za-z][0-9A-Za-z._+-]*$") `
+    Assert-Condition ($effectiveVersionName -match $semVerPattern) `
         "Invalid versionName: $effectiveVersionName"
     Assert-Condition ($effectiveAssetName -match "^[0-9A-Za-z][0-9A-Za-z._-]*\.apk$") `
         "Invalid APK asset name: $effectiveAssetName"

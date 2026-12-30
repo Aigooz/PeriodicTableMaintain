@@ -260,6 +260,9 @@ function Assert-BadgingContract {
     $actualPackage = $packageMatch.Groups[1].Value
     $actualVersionCode = $packageMatch.Groups[2].Value
     $actualVersionName = $packageMatch.Groups[3].Value
+    $semVerPattern = "^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"
+    Assert-Condition ($ExpectedVersionName -match $semVerPattern) "期望的 versionName '$ExpectedVersionName' 不符合 Semantic Versioning（主版本.次版本.修订号，仅数字）。"
+    Assert-Condition ($actualVersionName -match $semVerPattern) "APK versionName '$actualVersionName' 不符合 Semantic Versioning（主版本.次版本.修订号，仅数字）。"
     if ($Mode -eq "Release" -and $actualPackage.EndsWith(".debug", [StringComparison]::OrdinalIgnoreCase)) {
         throw "Release 模式拒绝带 .debug 后缀的包名：$actualPackage"
     }
@@ -509,14 +512,12 @@ function Invoke-VerifyRelease {
     $versionCodeValue = if ($boundParameters.ContainsKey("ExpectedVersionCode")) {
         $ExpectedVersionCode
     } else {
-        4
+        12
     }
     $versionNameValue = if ($boundParameters.ContainsKey("ExpectedVersionName")) {
         $ExpectedVersionName
-    } elseif ($modeValue -eq "Release") {
-        "2.0.0"
     } else {
-        "2.0.0-debug"
+        "2.1.7"
     }
     $packageValue = if (-not [string]::IsNullOrWhiteSpace($ExpectedPackage)) {
         $ExpectedPackage

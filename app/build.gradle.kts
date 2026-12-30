@@ -11,6 +11,38 @@ val generateUserDocumentAssets = tasks.register<Copy>("generateUserDocumentAsset
     into(generatedUserDocumentAssets)
 }
 
+// ---------------------------------------------------------------------------
+// Semantic Versioning (single source of truth)
+// versionName MUST be MAJOR.MINOR.PATCH using digits only (e.g. 1.2.3).
+// The build fails fast for anything else. Bump it with scripts/bump-version.ps1
+// and read VERSIONING.md. The Debug variant is told apart by its ".debug"
+// package id + debug APK asset name, not by mangling the version string.
+// ---------------------------------------------------------------------------
+val appVersionCode = 12
+val appVersionName = "2.1.7"
+val semVerPattern = Regex("""^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$""")
+
+fun requireSemanticVersion(version: String) {
+    if (!semVerPattern.matches(version)) {
+        throw GradleException(
+            "版本号 '$version' 不符合语义化版本 (Semantic Versioning) 规范：" +
+                "必须是 主版本.次版本.修订号，且只含数字，例如 1.2.3。" +
+                "请使用 scripts/bump-version.ps1 升级版本，详见 VERSIONING.md。",
+        )
+    }
+}
+
+requireSemanticVersion(appVersionName)
+
+tasks.register("verifySemanticVersion") {
+    group = "verification"
+    description = "校验 versionName 是否为 Semantic Versioning（主.次.修订）。"
+    doLast {
+        requireSemanticVersion(appVersionName)
+        logger.lifecycle("Semantic version OK: $appVersionName (versionCode $appVersionCode)")
+    }
+}
+
 android {
     namespace = "io.github.periodictable.maintain"
     compileSdk = 36
@@ -20,8 +52,9 @@ android {
         applicationId = "io.github.periodictable.maintain"
         minSdk = 23
         targetSdk = 36
-        versionCode = 11
-        versionName = "2.1.6"
+        versionCode = appVersionCode
+        versionName = appVersionName
+        buildConfigField("String", "APP_SEMVER", "\"$appVersionName\"")
         buildConfigField("String", "UPDATE_REPOSITORY_OWNER", "\"Aigooz\"")
         buildConfigField("String", "UPDATE_REPOSITORY_NAME", "\"PeriodicTableMaintain\"")
         buildConfigField(
@@ -49,7 +82,6 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
             buildConfigField(
                 "String",
                 "UPDATE_APK_ASSET_NAME",

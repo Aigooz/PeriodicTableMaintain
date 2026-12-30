@@ -21,7 +21,7 @@ try {
     & $generator `
         -ApkPath $apk `
         -VersionCode 2 `
-        -VersionName "1.1.0-debug" `
+        -VersionName "1.1.0" `
         -ApplicationId "io.github.periodictable.maintain.debug" `
         -Tag "v1.1.0" `
         -ReleaseNotesPath $notes `
@@ -32,7 +32,7 @@ try {
     $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToUpperInvariant()
     Assert-Condition ($manifest.schemaVersion -eq 1) "Wrong schemaVersion."
     Assert-Condition ($manifest.versionCode -eq 2) "Wrong versionCode."
-    Assert-Condition ($manifest.versionName -eq "1.1.0-debug") "Wrong versionName."
+    Assert-Condition ($manifest.versionName -eq "1.1.0") "Wrong versionName."
     Assert-Condition ($manifest.applicationId -eq "io.github.periodictable.maintain.debug") "Wrong applicationId."
     Assert-Condition ($manifest.apkAssetName -eq "periodic-table-maintain-debug.apk") "Wrong asset name."
     Assert-Condition ($manifest.sha256 -eq $hash) "Wrong SHA-256."
