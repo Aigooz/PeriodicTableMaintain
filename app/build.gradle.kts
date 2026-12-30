@@ -18,8 +18,8 @@ val generateUserDocumentAssets = tasks.register<Copy>("generateUserDocumentAsset
 // and read VERSIONING.md. The Debug variant is told apart by its ".debug"
 // package id + debug APK asset name, not by mangling the version string.
 // ---------------------------------------------------------------------------
-val appVersionCode = 13
-val appVersionName = "2.1.8"
+val appVersionCode = 14
+val appVersionName = "2.2.0"
 val semVerPattern = Regex("""^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$""")
 
 fun requireSemanticVersion(version: String) {

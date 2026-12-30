@@ -1026,6 +1026,11 @@ class AppViewModel(
         openScreen(AppScreen.LIST)
     }
 
+    fun openReferenceTablesTab() {
+        clearToolOriginStack()
+        openScreen(AppScreen.REFERENCE_TABLES)
+    }
+
     fun openTools() {
         openScreen(AppScreen.TOOLS)
     }

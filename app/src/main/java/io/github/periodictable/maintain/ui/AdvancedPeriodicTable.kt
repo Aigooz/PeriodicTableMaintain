@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +56,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -72,6 +75,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -121,6 +125,7 @@ fun AdvancedPeriodicTable(
     metricValue: (Element, ElementCellMetric) -> String? = ::defaultMetricValue,
     elementProperties: Map<Int, ElementProperties> = emptyMap(),
     elementExtendedProperties: Map<Int, ElementExtendedProperties> = emptyMap(),
+    highlightedCategory: ElementCategory? = null,
 ) {
     var form by rememberSaveable {
         mutableStateOf(initialPreferences.normalized().form)
@@ -192,22 +197,6 @@ fun AdvancedPeriodicTable(
             extendedProperties = elementExtendedProperties,
         )
     }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose {
-            onPreferencesChange(
-                PeriodicTablePreferences(
-                    form = form,
-                    cellMetric = cellMetric,
-                    lanthanidesExpanded = lanthanidesExpanded,
-                    actinidesExpanded = actinidesExpanded,
-                    sortField = sortField,
-                    sortAscending = sortAscending,
-                    zoom = zoom,
-                ).normalized(),
-            )
-        }
-    }
-
     fun setZoom(value: Float) {
         val next = normalizedPeriodicTableZoom(value)
         zoom = next
@@ -302,6 +291,7 @@ fun AdvancedPeriodicTable(
                         resetToken = resetTokens[form] ?: 0,
                         onZoomSettled = ::persistZoom,
                         modifier = Modifier.fillMaxSize(),
+                        highlightedCategory = highlightedCategory,
                     )
                 } else {
                     ZoomableTableCanvas(
@@ -621,6 +611,7 @@ internal fun ZoomableTableCanvas(
         availableHeight: Dp,
     ) -> Unit,
 ) {
+    val settleZoom by rememberUpdatedState(onZoomSettled)
     BoxWithConstraints(modifier = modifier) {
         val density = LocalDensity.current
         val safeWidth = if (maxWidth.value.isFinite()) maxWidth else 1200.dp
@@ -721,7 +712,7 @@ internal fun ZoomableTableCanvas(
                             if (event.changes.none { it.pressed }) break
                         }
                         if (zooming) {
-                            onZoomSettled(scale)
+                            settleZoom(scale)
                         }
                     }
                 },
@@ -807,6 +798,7 @@ internal fun IupacTableLayout(
     resetToken: Int,
     onZoomSettled: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    highlightedCategory: ElementCategory? = null,
 ) {
     val byNumber = remember(elements) { elements.associateBy { it.atomicNumber } }
     val baseRows = remember(elements) {
@@ -825,20 +817,10 @@ internal fun IupacTableLayout(
             }
         }
 
-    var scale by remember {
-        mutableFloatStateOf(
-            zoom.coerceIn(
-                PeriodicTablePreferences.MIN_ZOOM,
-                PeriodicTablePreferences.MAX_ZOOM,
-            ),
-        )
-    }
+    val settleZoom by rememberUpdatedState(onZoomSettled)
+    var scale by remember { mutableFloatStateOf(normalizedPeriodicTableZoom(zoom)) }
     androidx.compose.runtime.LaunchedEffect(zoom) {
-        val incoming = zoom.coerceIn(
-            PeriodicTablePreferences.MIN_ZOOM,
-            PeriodicTablePreferences.MAX_ZOOM,
-        )
-        if (kotlin.math.abs(scale - incoming) > 0.001f) scale = incoming
+        scale = normalizedPeriodicTableZoom(zoom)
     }
     androidx.compose.runtime.LaunchedEffect(resetToken) {
         if (resetToken != 0) {
@@ -849,29 +831,56 @@ internal fun IupacTableLayout(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val viewportWidth = if (maxWidth.value.isFinite()) maxWidth else 360.dp
-        val railWidth = 26.dp
-        val headerHeight = 30.dp
+        val density = LocalDensity.current
+        val railWidth = 32.dp
+        val headerHeight = 32.dp
         val headerGap = 4.dp
-        val horizontalGap = 3.dp
-        val verticalGap = 3.dp
-
-        // At scale 1.0 about five groups fill the width. Pinch-zoom changes the
-        // cell size (crisp re-layout) instead of transforming the whole canvas,
-        // so the pinned header and period rail never move or scale away.
-        val baseCellWidth = ((viewportWidth - railWidth - 8.dp) / 5.2f)
-            .coerceIn(52.dp, 92.dp)
-        val cellWidth = (baseCellWidth * scale).coerceIn(30.dp, 340.dp)
-        val rowHeight = (cellWidth * 1.24f).coerceIn(42.dp, 430.dp)
-        val tableWidth = cellWidth * 18 + horizontalGap * 17
+        val seriesGap = 8.dp
+        // Snap each track first, then sum; rounding the sum alone can lose the last column.
+        val horizontalGap = with(density) { 2.dp.roundToPx().toDp() }
+        val verticalGap = horizontalGap
+        val baseCellWidth = ((viewportWidth - railWidth - headerGap - 8.dp) / 5.6f)
+            .coerceIn(54.dp, 64.dp)
+        val cellWidth = with(density) { (baseCellWidth * scale).roundToPx().toDp() }
+        val rowHeight = with(density) { (cellWidth * 0.96f).roundToPx().toDp() }
+        val tableWidth = with(density) {
+            (cellWidth.roundToPx() * 18 + horizontalGap.roundToPx() * 17).toDp()
+        }
+        val rulerColor = MaterialTheme.colorScheme.surfaceDim
 
         val horizontalScroll = rememberScrollState()
         val verticalScroll = rememberScrollState()
+
+        fun setTableScale(value: Float) {
+            val next = normalizedPeriodicTableZoom(value)
+            if (next != scale) {
+                scale = next
+                settleZoom(next)
+            }
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds()
-                .semantics { contentDescription = "可缩放的周期表" }
+                .semantics {
+                    contentDescription = "可缩放的周期表"
+                    stateDescription = "${(scale * 100).roundToInt()}%"
+                    customActions = listOf(
+                        CustomAccessibilityAction("放大周期表") {
+                            setTableScale(scale * 1.25f)
+                            true
+                        },
+                        CustomAccessibilityAction("缩小周期表") {
+                            setTableScale(scale / 1.25f)
+                            true
+                        },
+                        CustomAccessibilityAction("复位周期表缩放") {
+                            setTableScale(PeriodicTablePreferences.DEFAULT_ZOOM)
+                            true
+                        },
+                    )
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(
@@ -881,26 +890,21 @@ internal fun IupacTableLayout(
                         var zooming = false
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val pressed = event.changes.filter { it.pressed }
-                            if (pressed.size >= 2) zooming = true
+                            val pressedCount = event.changes.count { it.pressed }
+                            if (pressedCount >= 2) zooming = true
                             if (zooming) {
-                                if (pressed.size < 2) break
-                                val gestureZoom = event.calculateZoom()
-                                if (gestureZoom != 1f) {
-                                    scale = (scale * gestureZoom).coerceIn(
-                                        PeriodicTablePreferences.MIN_ZOOM,
-                                        PeriodicTablePreferences.MAX_ZOOM,
-                                    )
-                                    event.changes.forEach { it.consume() }
+                                if (pressedCount >= 2) {
+                                    scale = normalizedPeriodicTableZoom(scale * event.calculateZoom())
                                 }
+                                event.changes.forEach { it.consume() }
                             }
-                            if (event.changes.none { it.pressed }) break
+                            if (pressedCount == 0) break
                         }
-                        if (zooming) onZoomSettled(scale)
+                        if (zooming) settleZoom(scale)
                     }
                 },
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().padding(start = 8.dp)) {
                 // Pinned group-number header: follows horizontal scroll only.
                 Row(
                     modifier = Modifier
@@ -908,20 +912,20 @@ internal fun IupacTableLayout(
                         .height(headerHeight),
                 ) {
                     Spacer(Modifier.width(railWidth))
+                    Spacer(Modifier.width(headerGap))
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .clipToBounds()
-                            .background(
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                                    .copy(alpha = 0.5f),
-                                RoundedCornerShape(8.dp),
-                            ),
+                            .testTag("iupac-group-ruler")
+                            .background(rulerColor, RoundedCornerShape(6.dp)),
                     ) {
                         Row(
                             modifier = Modifier
                                 .offset { IntOffset(-horizontalScroll.value, 0) }
+                                .wrapContentWidth(Alignment.Start, unbounded = true)
+                                .width(tableWidth)
                                 .height(headerHeight),
                             horizontalArrangement = Arrangement.spacedBy(horizontalGap),
                             verticalAlignment = Alignment.CenterVertically,
@@ -930,16 +934,15 @@ internal fun IupacTableLayout(
                                 Box(
                                     modifier = Modifier
                                         .width(cellWidth)
-                                        .fillMaxHeight(),
+                                        .fillMaxHeight()
+                                        .semantics { contentDescription = "第 $group 族" },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = group.toString(),
                                         style = MaterialTheme.typography.labelMedium,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            .copy(alpha = 0.86f),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
                                         maxLines = 1,
                                     )
                                 }
@@ -954,39 +957,50 @@ internal fun IupacTableLayout(
                         modifier = Modifier
                             .width(railWidth)
                             .fillMaxHeight()
-                            .clipToBounds(),
+                            .clip(RoundedCornerShape(6.dp))
+                            .testTag("iupac-period-ruler")
+                            .background(rulerColor),
                     ) {
                         Column(
-                            modifier = Modifier.offset { IntOffset(0, -verticalScroll.value) },
+                            modifier = Modifier
+                                .offset { IntOffset(0, -verticalScroll.value) }
+                                .wrapContentHeight(Alignment.Top, unbounded = true),
                         ) {
                             for (period in 1..7) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(rowHeight),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = period.toString(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            .copy(alpha = 0.7f),
-                                    )
-                                }
+                                IupacPeriodLabel(period.toString(), "第 $period 周期", rowHeight)
                                 if (period < 7) Spacer(Modifier.height(verticalGap))
+                            }
+                            if (lanthanidesExpanded || actinidesExpanded) {
+                                Spacer(Modifier.height(seriesGap))
+                            }
+                            if (lanthanidesExpanded) {
+                                IupacPeriodLabel("镧", "镧系元素", rowHeight)
+                            }
+                            if (lanthanidesExpanded && actinidesExpanded) {
+                                Spacer(Modifier.height(verticalGap))
+                            }
+                            if (actinidesExpanded) {
+                                IupacPeriodLabel("锕", "锕系元素", rowHeight)
                             }
                         }
                     }
+                    Spacer(Modifier.width(headerGap))
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .clipToBounds(),
                     ) {
-                        Column(modifier = Modifier.verticalScroll(verticalScroll)) {
-                            Row(modifier = Modifier.horizontalScroll(horizontalScroll)) {
+                        Column(
+                            modifier = Modifier
+                                .testTag("iupac-row-scroll")
+                                .verticalScroll(verticalScroll),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .testTag("iupac-column-scroll")
+                                    .horizontalScroll(horizontalScroll),
+                            ) {
                                 Column(modifier = Modifier.width(tableWidth)) {
                                     Column(verticalArrangement = Arrangement.spacedBy(verticalGap)) {
                                         for (row in 0 until 7) {
@@ -1035,20 +1049,20 @@ internal fun IupacTableLayout(
                                                             modifier = Modifier.size(cellWidth, rowHeight),
                                                             highlighted = false,
                                                             compact = true,
+                                                            muted = highlightedCategory != null &&
+                                                                highlightedCategory != element.category,
                                                         )
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                    Spacer(Modifier.height(10.dp))
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (lanthanidesExpanded || actinidesExpanded) {
+                                        Spacer(Modifier.height(seriesGap))
+                                    }
+                                    if (lanthanidesExpanded) {
                                         FBlockRow(
-                                            title = "镧系",
                                             range = 57..71,
-                                            gapColumns = 2,
-                                            expanded = lanthanidesExpanded,
-                                            onToggle = onToggleLanthanides,
                                             elementsByNumber = byNumber,
                                             metric = metric,
                                             metricValue = metricValue,
@@ -1056,14 +1070,15 @@ internal fun IupacTableLayout(
                                             cellWidth = cellWidth,
                                             cellHeight = rowHeight,
                                             horizontalGap = horizontalGap,
-                                            tableWidth = tableWidth,
+                                            highlightedCategory = highlightedCategory,
                                         )
+                                    }
+                                    if (lanthanidesExpanded && actinidesExpanded) {
+                                        Spacer(Modifier.height(verticalGap))
+                                    }
+                                    if (actinidesExpanded) {
                                         FBlockRow(
-                                            title = "锕系",
                                             range = 89..103,
-                                            gapColumns = 2,
-                                            expanded = actinidesExpanded,
-                                            onToggle = onToggleActinides,
                                             elementsByNumber = byNumber,
                                             metric = metric,
                                             metricValue = metricValue,
@@ -1071,7 +1086,7 @@ internal fun IupacTableLayout(
                                             cellWidth = cellWidth,
                                             cellHeight = rowHeight,
                                             horizontalGap = horizontalGap,
-                                            tableWidth = tableWidth,
+                                            highlightedCategory = highlightedCategory,
                                         )
                                     }
                                     Spacer(Modifier.height(6.dp))
@@ -1088,16 +1103,12 @@ internal fun IupacTableLayout(
             ) < 0.01f
             if (!atDefaultZoom) {
                 Surface(
-                    onClick = {
-                        scale = PeriodicTablePreferences.DEFAULT_ZOOM
-                        onZoomSettled(PeriodicTablePreferences.DEFAULT_ZOOM)
-                    },
+                    onClick = { setTableScale(PeriodicTablePreferences.DEFAULT_ZOOM) },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(7.dp)
                         .semantics {
                             contentDescription = "复位周期表缩放，当前 $zoomPercent%"
-                            stateDescription = "双指捏合缩放，轻点此提示复位"
                         },
                     color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.80f),
                     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -1252,14 +1263,32 @@ private fun GroupHeaderRow(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun IupacPeriodLabel(
+    label: String,
+    description: String,
+    rowHeight: Dp,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(rowHeight)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun FBlockRow(
-    title: String,
     range: IntRange,
-    gapColumns: Int,
-    expanded: Boolean,
-    onToggle: () -> Unit,
     elementsByNumber: Map<Int, Element>,
     metric: ElementCellMetric,
     metricValue: (Element, ElementCellMetric) -> String?,
@@ -1267,130 +1296,31 @@ private fun FBlockRow(
     cellWidth: Dp,
     cellHeight: Dp,
     horizontalGap: Dp,
-    tableWidth: Dp,
+    highlightedCategory: ElementCategory?,
 ) {
-    Column(modifier = Modifier.width(tableWidth)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(20.dp)
-                .background(MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.78f))
-                .combinedClickable(
-                    role = Role.Button,
-                    onClickLabel = if (expanded) "折叠$title" else "展开$title",
-                    onClick = onToggle,
-                )
-                .semantics {
-                    contentDescription = if (expanded) "折叠$title" else "展开$title"
-                    stateDescription = if (expanded) "已展开" else "已折叠"
-                }
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "$title ${range.first}–${range.last}",
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-            Spacer(Modifier.width(3.dp))
-            Icon(
-                imageVector = if (expanded) {
-                    Icons.Default.ExpandLess
-                } else {
-                    Icons.Default.ExpandMore
-                },
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(cellHeight),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(horizontalGap),
-        ) {
-            repeat(gapColumns) {
-                Spacer(Modifier.width(cellWidth))
-            }
-            if (expanded) {
-                range.forEach { number ->
-                    val element = elementsByNumber[number]
-                    if (element == null) {
-                        Spacer(Modifier.size(cellWidth, cellHeight))
-                    } else {
-                        PeriodicElementCell(
-                            element = element,
-                            metric = metric,
-                            metricValue = metricValue,
-                            onClick = { onElementClick(element) },
-                            modifier = Modifier.size(cellWidth, cellHeight),
-                            highlighted = false,
-                            compact = true,
-                        )
-                    }
-                }
-            } else {
-                CollapsedSeriesCell(
-                    title = title,
-                    range = range,
-                    modifier = Modifier.size(
-                        cellWidth * range.count() + horizontalGap * (range.count() - 1),
-                        cellHeight,
-                    ),
-                    onClick = onToggle,
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun CollapsedSeriesCell(
-    title: String,
-    range: IntRange,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(0.dp))
-            .combinedClickable(
-                role = Role.Button,
-                onClickLabel = "展开$title",
-                onClick = onClick,
-            ),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.18f),
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = RoundedCornerShape(0.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            0.25.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        ),
+    Row(
+        modifier = Modifier.fillMaxWidth().height(cellHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(horizontalGap),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                "$title ${range.first}–${range.last}",
-                style = MaterialTheme.typography.labelSmall,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-            Spacer(Modifier.width(3.dp))
-            Icon(
-                Icons.Default.ExpandMore,
-                contentDescription = null,
-                modifier = Modifier.size(11.dp),
-            )
+        repeat(2) { Spacer(Modifier.width(cellWidth)) }
+        for (number in range) {
+            val element = elementsByNumber[number]
+            val cellModifier = Modifier.size(cellWidth, cellHeight)
+            if (element == null) {
+                Spacer(cellModifier)
+            } else {
+                PeriodicElementCell(
+                    element = element,
+                    metric = metric,
+                    metricValue = metricValue,
+                    onClick = { onElementClick(element) },
+                    modifier = cellModifier,
+                    highlighted = false,
+                    compact = true,
+                    muted = highlightedCategory != null && highlightedCategory != element.category,
+                )
+            }
         }
     }
 }
@@ -2120,17 +2050,18 @@ private fun PeriodicElementCell(
     modifier: Modifier,
     highlighted: Boolean,
     compact: Boolean,
+    muted: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val categoryColor = if (element.category == ElementCategory.UNKNOWN) {
-        colors.outline
+        ElementCategory.UNKNOWN.color
     } else {
         element.category.color
     }
     // Reference style: a large, left-aligned symbol with the localised name
     // underneath and a thin category-coloured underline at the foot of the
     // cell, drawn straight onto the canvas rather than as a solid tile.
-    val symbolColor = colors.onSurface
+    val symbolColor = colors.onBackground
     val secondaryColor = colors.onSurfaceVariant
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.75f)
     val subtitle = metricValue(element, metric)
@@ -2142,14 +2073,14 @@ private fun PeriodicElementCell(
         fontWeight = FontWeight.SemiBold,
         color = symbolColor,
     )
-    val nameBase = MaterialTheme.typography.labelSmall.copy(color = secondaryColor)
+    val nameBase = MaterialTheme.typography.labelSmall.copy(color = colors.onBackground)
     val numberBase = MaterialTheme.typography.labelSmall.copy(
-        color = secondaryColor.copy(alpha = 0.85f),
+        color = secondaryColor,
     )
     val subtitleBase = MaterialTheme.typography.labelSmall.copy(
         color = secondaryColor.copy(alpha = 0.7f),
     )
-    val padFraction = if (compact) 0.08f else 0.06f
+    val padFraction = if (compact) 0.055f else 0.06f
     Canvas(
         modifier = modifier
             .combinedClickable(
@@ -2160,8 +2091,11 @@ private fun PeriodicElementCell(
             .semantics(mergeDescendants = true) {
                 contentDescription =
                     "${element.atomicNumber}，${element.nameZh}，${element.symbol}"
-                stateDescription = subtitle?.let { "${metric.displayName} $it" }
-                    ?: "${metric.displayName} 暂无数据"
+                stateDescription = if (metric == ElementCellMetric.NONE) {
+                    element.category.displayName
+                } else {
+                    "${element.category.displayName}，${metric.displayName} ${subtitle ?: "暂无数据"}"
+                }
                 customActions = listOf(
                     CustomAccessibilityAction("打开${element.nameZh}详情") {
                         onClick()
@@ -2170,23 +2104,23 @@ private fun PeriodicElementCell(
                 )
             }
             .drawWithCache {
-                fun widthSp(fraction: Float) =
-                    (size.width * fraction / density / fontScale).sp
+                val typeUnit = minOf(size.width, size.height)
+                fun widthSp(fraction: Float) = (typeUnit * fraction / density / fontScale).sp
                 val symbolStyle = symbolBase.copy(
-                    fontSize = widthSp(0.37f),
-                    lineHeight = widthSp(0.42f),
+                    fontSize = widthSp(0.39f),
+                    lineHeight = widthSp(0.44f),
                 )
                 val nameStyle = nameBase.copy(
-                    fontSize = widthSp(0.165f),
-                    lineHeight = widthSp(0.20f),
+                    fontSize = widthSp(0.19f),
+                    lineHeight = widthSp(0.22f),
                 )
                 val numberStyle = numberBase.copy(
-                    fontSize = widthSp(0.145f),
-                    lineHeight = widthSp(0.16f),
+                    fontSize = widthSp(0.18f),
+                    lineHeight = widthSp(0.22f),
                 )
                 val subtitleStyle = subtitleBase.copy(
-                    fontSize = widthSp(0.12f),
-                    lineHeight = widthSp(0.13f),
+                    fontSize = widthSp(0.14f),
+                    lineHeight = widthSp(0.18f),
                 )
                 fun measured(
                     text: String,
@@ -2211,11 +2145,12 @@ private fun PeriodicElementCell(
                 val subtitleLayout = subtitle?.let {
                     measured(it, subtitleStyle, (size.width * 0.55f).roundToInt())
                 }
-                val topPad = size.height * 0.055f
-                val underlineHeight = (size.height * 0.028f).coerceIn(2f, 4.dp.toPx())
-                val symbolTop = size.height * 0.30f
-                val nameTop = symbolTop + symbolLayout.size.height + size.height * 0.015f
-                val underlineY = size.height - underlineHeight - size.height * 0.07f
+                val topPad = size.height * 0.025f
+                val underlineHeight = (size.height * 0.035f).coerceIn(1.dp.toPx(), 3.dp.toPx())
+                val underlineY = size.height - underlineHeight - 1.dp.toPx()
+                val nameTop = underlineY - 1.dp.toPx() - nameLayout.size.height
+                val symbolTop = (nameTop - symbolLayout.size.height + topPad + numberLayout.size.height) / 2f
+                val opacity = if (muted) 0.38f else 1f
                 onDrawBehind {
                     if (highlighted) {
                         drawRoundRect(
@@ -2224,20 +2159,20 @@ private fun PeriodicElementCell(
                             cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
                         )
                     }
-                    drawText(numberLayout, topLeft = Offset(pad, topPad))
+                    drawText(numberLayout, topLeft = Offset(pad, topPad), alpha = opacity)
                     subtitleLayout?.let { layout ->
                         drawText(
                             layout,
                             topLeft = Offset(size.width - pad - layout.size.width, topPad),
+                            alpha = opacity,
                         )
                     }
-                    drawText(symbolLayout, topLeft = Offset(pad, symbolTop))
-                    drawText(nameLayout, topLeft = Offset(pad, nameTop))
-                    drawRoundRect(
-                        color = categoryColor,
-                        topLeft = Offset(pad, underlineY),
-                        size = Size(size.width - pad * 2f, underlineHeight),
-                        cornerRadius = CornerRadius(underlineHeight / 2f, underlineHeight / 2f),
+                    drawText(symbolLayout, topLeft = Offset(pad, symbolTop), alpha = opacity)
+                    drawText(nameLayout, topLeft = Offset(pad, nameTop), alpha = opacity)
+                    drawRect(
+                        color = categoryColor.copy(alpha = opacity),
+                        topLeft = Offset(0f, underlineY),
+                        size = Size(size.width, underlineHeight),
                     )
                 }
             },

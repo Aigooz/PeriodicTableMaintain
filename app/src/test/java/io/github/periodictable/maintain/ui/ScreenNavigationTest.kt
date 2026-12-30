@@ -1,11 +1,25 @@
 package io.github.periodictable.maintain.ui
 
 import io.github.periodictable.maintain.data.CompoundKind
+import io.github.periodictable.maintain.hasMainNavigation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenNavigationTest {
+    @Test
+    fun bottomNavigationBelongsToTopLevelScreensOnly() {
+        assertEquals(
+            setOf(AppScreen.TABLE, AppScreen.SEARCH, AppScreen.LIST, AppScreen.REFERENCE_TABLES, AppScreen.TOOLS),
+            AppScreen.entries.filter { it.hasMainNavigation() }.toSet(),
+        )
+        assertFalse(AppScreen.REFERENCE_TABLES.hasMainNavigation(referenceOpenedFromShortcut = true))
+        assertFalse(AppScreen.REFERENCE_TABLES.hasMainNavigation(referenceTableDetailOpen = true))
+        assertTrue(AppScreen.TOOLS.hasMainNavigation(referenceTableDetailOpen = true))
+    }
+
     @Test
     fun calculatorReturnsToItsLaunchingMainScreen() {
         assertEquals(AppScreen.CHEMISTRY, calculatorReturnTarget(AppScreen.CHEMISTRY, false))

@@ -40,9 +40,9 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -64,8 +64,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -435,6 +437,9 @@ private fun MaintainApp(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val saveableStateHolder = rememberSaveableStateHolder()
+    val referenceOpenedFromShortcut = state.screen == AppScreen.REFERENCE_TABLES &&
+        state.toolOriginStack.isNotEmpty()
+    var referenceTableDetailOpen by remember(state.screen) { mutableStateOf(false) }
     LaunchedEffect(state.notice) {
         val notice = state.notice ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(
@@ -459,7 +464,7 @@ private fun MaintainApp(
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
-                if (state.screen.hasMainNavigation()) {
+                if (state.screen.hasMainNavigation(referenceOpenedFromShortcut, referenceTableDetailOpen)) {
                     MainNavigationBar(
                         selectedScreen = state.screen,
                         viewModel = viewModel,
@@ -631,6 +636,8 @@ private fun MaintainApp(
                     AppScreen.REFERENCE_TABLES -> ReferenceTablesScreen(
                         catalog = referenceCatalog(state),
                         onBack = viewModel::navigateBack,
+                        showBack = referenceOpenedFromShortcut,
+                        onTableDetailVisibilityChange = { referenceTableDetailOpen = it },
                     )
                     AppScreen.REACTIONS -> {
                         ReactionToolsScreen(
@@ -715,7 +722,7 @@ private fun MaintainApp(
                                 viewModel.setSortAscending(preferences.sortAscending)
                             }
                             if (state.tableZoom != preferences.zoom) {
-                                viewModel.previewTableZoom(preferences.zoom)
+                                viewModel.setTableZoom(preferences.zoom)
                             }
                         },
                         onSortFieldChange = viewModel::setSortField,
@@ -734,12 +741,14 @@ private fun MaintainApp(
     }
 }
 
-private fun AppScreen.hasMainNavigation(): Boolean =
-    this == AppScreen.TABLE ||
-        this == AppScreen.SEARCH ||
-        this == AppScreen.LIST ||
-        this == AppScreen.ISOTOPES ||
-        this == AppScreen.TOOLS
+internal fun AppScreen.hasMainNavigation(
+    referenceOpenedFromShortcut: Boolean = false,
+    referenceTableDetailOpen: Boolean = false,
+): Boolean = when (this) {
+    AppScreen.TABLE, AppScreen.SEARCH, AppScreen.LIST, AppScreen.TOOLS -> true
+    AppScreen.REFERENCE_TABLES -> !referenceOpenedFromShortcut && !referenceTableDetailOpen
+    else -> false
+}
 
 internal fun referenceCatalog(
     state: io.github.periodictable.maintain.ui.MaintainState,
@@ -1204,7 +1213,7 @@ private fun AppScreen.accessibilityTitle(): String = when (this) {
     AppScreen.CHEMISTRY -> "化学物质与化学式"
     AppScreen.CALCULATOR -> "摩尔质量计算"
     AppScreen.ISOTOPES -> "同位素搜索"
-    AppScreen.REFERENCE_TABLES -> "化学实用图表"
+    AppScreen.REFERENCE_TABLES -> "数据表"
     AppScreen.REACTIONS -> "化学反应与术语"
     AppScreen.SETTINGS -> "设置"
     AppScreen.ABOUT -> "关于与隐私"
@@ -1254,11 +1263,11 @@ private fun MainNavigationBar(
                 icon = { Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null) },
             )
             AppNavigationItem(
-                selected = selectedScreen == AppScreen.ISOTOPES,
-                label = "同位素",
-                actionLabel = "打开同位素搜索",
-                onClick = viewModel::openIsotopes,
-                icon = { Icon(Icons.Default.Science, contentDescription = null) },
+                selected = selectedScreen == AppScreen.REFERENCE_TABLES,
+                label = "数据表",
+                actionLabel = "打开数据表",
+                onClick = viewModel::openReferenceTablesTab,
+                icon = { Icon(Icons.Default.TableChart, contentDescription = null) },
             )
             AppNavigationItem(
                 selected = selectedScreen == AppScreen.TOOLS,
