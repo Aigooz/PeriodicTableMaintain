@@ -579,7 +579,7 @@ fun PeriodicTableScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(tableHeight),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.background,
                 ) {
                     AdvancedPeriodicTable(
                         elements = filteredElements,

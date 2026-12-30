@@ -68,7 +68,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -744,45 +743,43 @@ internal fun ZoomableTableCanvas(
         val atDefaultZoom = kotlin.math.abs(
             scale - PeriodicTablePreferences.DEFAULT_ZOOM,
         ) < 0.01f
-        Surface(
-            onClick = {
-                scale = PeriodicTablePreferences.DEFAULT_ZOOM
-                translationX = 0f
-                translationY = 0f
-                onZoomSettled(PeriodicTablePreferences.DEFAULT_ZOOM)
-            },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(7.dp)
-                .semantics {
-                    contentDescription = "复位周期表缩放，当前 $zoomPercent%"
-                    stateDescription = "双指捏合缩放，轻点此提示复位"
+        // The reset affordance only appears once the user has actually zoomed,
+        // so the default view stays clean instead of floating in empty space.
+        if (!atDefaultZoom) {
+            Surface(
+                onClick = {
+                    scale = PeriodicTablePreferences.DEFAULT_ZOOM
+                    translationX = 0f
+                    translationY = 0f
+                    onZoomSettled(PeriodicTablePreferences.DEFAULT_ZOOM)
                 },
-            color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.80f),
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            shape = RoundedCornerShape(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(7.dp)
+                    .semantics {
+                        contentDescription = "复位周期表缩放，当前 $zoomPercent%"
+                        stateDescription = "双指捏合缩放，轻点此提示复位"
+                    },
+                color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.80f),
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shape = RoundedCornerShape(6.dp),
             ) {
-                if (!atDefaultZoom) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Icon(
                         Icons.Default.RestartAlt,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
                     )
+                    Text(
+                        text = "复位 · $zoomPercent%",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
                 }
-                Text(
-                    text = if (atDefaultZoom) {
-                        "双指缩放 · 点此复位"
-                    } else {
-                        "复位 · $zoomPercent%"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
             }
         }
     }
@@ -802,20 +799,17 @@ internal fun IupacTableLayout(
     metricValue: (Element, ElementCellMetric) -> String?,
 ) {
     val byNumber = remember(elements) { elements.associateBy { it.atomicNumber } }
-    val horizontalGap = 1.dp
-    val verticalGap = 1.dp
-    val columnCount = 18
-    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.75f)
-    // Fit all 18 IUPAC columns into the viewport so the default view shows the
-    // whole table instead of an oversized, overflowing fragment. The
-    // surrounding canvas provides pinch-zoom for reading detail, and the cell
-    // renderer scales its own typography to the measured cell size.
-    val usableWidth =
-        (availableWidth.value - horizontalGap.value * (columnCount - 1))
-            .coerceAtLeast(columnCount * 15f)
-    val cellWidth = (usableWidth / columnCount)
-        .coerceIn(15f * fontScale, 58f)
+    val horizontalGap = 4.dp
+    val verticalGap = 2.dp
+    // Reference-style large cells: about five groups fit at once and the rest
+    // are reached by swiping horizontally, keeping glyphs large and legible
+    // instead of shrinking all 18 columns onto the phone width.
+    val cellWidth = ((availableWidth.value - 6f) / 5.1f)
+        .coerceIn(58f, 96f)
         .dp
+    val groupHeaderHeight = 34.dp
+    val headerGap = 8.dp
+    val railWidth = 28.dp
 
     val baseRows = remember(elements) {
         arrayOfNulls<Element>(18 * 7).also { rows ->
@@ -834,132 +828,154 @@ internal fun IupacTableLayout(
         }
 
     val actualCellWidth = cellWidth
-    val rowHeight = (cellWidth.value * 1.24f).coerceIn(22f, 60f).dp
+    val rowHeight = (cellWidth.value * 1.3f).coerceIn(68f, 128f).dp
     val tableWidth = actualCellWidth * 18 + horizontalGap * 17
     val horizontalScroll = rememberScrollState()
+    val verticalScroll = rememberScrollState()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(horizontalScroll)
-                .padding(bottom = 14.dp),
+                .fillMaxSize()
+                .verticalScroll(verticalScroll),
         ) {
-            Column(
-                modifier = Modifier.width(tableWidth),
-            ) {
-                GroupHeaderRow(
-                    cellWidth = actualCellWidth,
-                    height = 29.dp,
-                    horizontalGap = horizontalGap,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(verticalGap)) {
-                    for (row in 0 until 7) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(horizontalGap),
-                        ) {
-                            for (column in 0 until 18) {
-                                val index = row * 18 + column
-                                val element = baseRows[index]
-                                if (element == null) {
-                                    if (column == 2 && row in 5..6) {
-                                        val isLanthanide = row == 5
-                                        val seriesRange = if (isLanthanide) 57..71 else 89..103
-                                        val seriesTitle = if (isLanthanide) "镧系" else "锕系"
-                                        val expanded = if (isLanthanide) {
-                                            lanthanidesExpanded
-                                        } else {
-                                            actinidesExpanded
-                                        }
-                                        SeriesPlaceholderCell(
-                                            title = seriesTitle,
-                                            label = "${seriesRange.first}–${seriesRange.last}",
-                                            accessibleRange = seriesRange,
-                                            expanded = expanded,
-                                            onClick = if (isLanthanide) {
-                                                onToggleLanthanides
-                                            } else {
-                                                onToggleActinides
-                                            },
-                                            modifier = Modifier.size(actualCellWidth, rowHeight),
-                                        )
-                                    } else {
-                                        Spacer(Modifier.size(actualCellWidth, rowHeight))
-                                    }
-                                } else {
-                                    PeriodicElementCell(
-                                        element = element,
-                                        metric = metric,
-                                        metricValue = metricValue,
-                                        onClick = { onElementClick(element) },
-                                        modifier = Modifier.size(actualCellWidth, rowHeight),
-                                        highlighted = false,
-                                        compact = true,
-                                    )
-                                }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.width(railWidth),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Spacer(Modifier.height(groupHeaderHeight + headerGap))
+                    Column(verticalArrangement = Arrangement.spacedBy(verticalGap)) {
+                        for (period in 1..7) {
+                            Box(
+                                modifier = Modifier
+                                    .height(rowHeight)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = period.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        .copy(alpha = 0.7f),
+                                )
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    FBlockRow(
-                        title = "镧系",
-                        range = 57..71,
-                        gapColumns = 2,
-                        expanded = lanthanidesExpanded,
-                        onToggle = onToggleLanthanides,
-                        elementsByNumber = byNumber,
-                        metric = metric,
-                        metricValue = metricValue,
-                        onElementClick = onElementClick,
-                        cellWidth = actualCellWidth,
-                        cellHeight = rowHeight,
-                        horizontalGap = horizontalGap,
-                        tableWidth = tableWidth,
-                    )
-                    FBlockRow(
-                        title = "锕系",
-                        range = 89..103,
-                        gapColumns = 2,
-                        expanded = actinidesExpanded,
-                        onToggle = onToggleActinides,
-                        elementsByNumber = byNumber,
-                        metric = metric,
-                        metricValue = metricValue,
-                        onElementClick = onElementClick,
-                        cellWidth = actualCellWidth,
-                        cellHeight = rowHeight,
-                        horizontalGap = horizontalGap,
-                        tableWidth = tableWidth,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                CategoryLegend(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                )
+                        .weight(1f)
+                        .horizontalScroll(horizontalScroll),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(tableWidth)
+                            .padding(end = 14.dp),
+                    ) {
+                        GroupHeaderRow(
+                            cellWidth = actualCellWidth,
+                            height = groupHeaderHeight,
+                            horizontalGap = horizontalGap,
+                        )
+                        Spacer(Modifier.height(headerGap))
+                        Column(verticalArrangement = Arrangement.spacedBy(verticalGap)) {
+                            for (row in 0 until 7) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(horizontalGap),
+                                ) {
+                                    for (column in 0 until 18) {
+                                        val index = row * 18 + column
+                                        val element = baseRows[index]
+                                        if (element == null) {
+                                            if (column == 2 && row in 5..6) {
+                                                val isLanthanide = row == 5
+                                                val seriesRange = if (isLanthanide) 57..71 else 89..103
+                                                val seriesTitle = if (isLanthanide) "镧系" else "锕系"
+                                                val expanded = if (isLanthanide) {
+                                                    lanthanidesExpanded
+                                                } else {
+                                                    actinidesExpanded
+                                                }
+                                                SeriesPlaceholderCell(
+                                                    title = seriesTitle,
+                                                    range = seriesRange,
+                                                    expanded = expanded,
+                                                    tint = if (isLanthanide) {
+                                                        ElementCategory.LANTHANIDE.color
+                                                    } else {
+                                                        ElementCategory.ACTINIDE.color
+                                                    },
+                                                    onClick = if (isLanthanide) {
+                                                        onToggleLanthanides
+                                                    } else {
+                                                        onToggleActinides
+                                                    },
+                                                    modifier = Modifier.size(actualCellWidth, rowHeight),
+                                                )
+                                            } else {
+                                                Spacer(Modifier.size(actualCellWidth, rowHeight))
+                                            }
+                                        } else {
+                                            PeriodicElementCell(
+                                                element = element,
+                                                metric = metric,
+                                                metricValue = metricValue,
+                                                onClick = { onElementClick(element) },
+                                                modifier = Modifier.size(actualCellWidth, rowHeight),
+                                                highlighted = false,
+                                                compact = true,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            FBlockRow(
+                                title = "镧系",
+                                range = 57..71,
+                                gapColumns = 2,
+                                expanded = lanthanidesExpanded,
+                                onToggle = onToggleLanthanides,
+                                elementsByNumber = byNumber,
+                                metric = metric,
+                                metricValue = metricValue,
+                                onElementClick = onElementClick,
+                                cellWidth = actualCellWidth,
+                                cellHeight = rowHeight,
+                                horizontalGap = horizontalGap,
+                                tableWidth = tableWidth,
+                            )
+                            FBlockRow(
+                                title = "锕系",
+                                range = 89..103,
+                                gapColumns = 2,
+                                expanded = actinidesExpanded,
+                                onToggle = onToggleActinides,
+                                elementsByNumber = byNumber,
+                                metric = metric,
+                                metricValue = metricValue,
+                                onElementClick = onElementClick,
+                                cellWidth = actualCellWidth,
+                                cellHeight = rowHeight,
+                                horizontalGap = horizontalGap,
+                                tableWidth = tableWidth,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
             }
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(14.dp),
-        ) {
-            TableViewportScrollRail(
-                scrollState = horizontalScroll,
-                viewportWidth = availableWidth,
-                contentWidth = tableWidth,
-                modifier = Modifier.fillMaxSize(),
-            )
         }
     }
 }
@@ -971,18 +987,23 @@ private fun CategoryLegend(modifier: Modifier = Modifier) {
         .filter { it != ElementCategory.UNKNOWN }
     FlowRow(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         categories.forEach { category ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(9.dp)
+                        .size(10.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(category.color.copy(alpha = 0.85f)),
+                        .background(category.color)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                            RoundedCornerShape(2.dp),
+                        ),
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
                     text = category.displayName,
                     style = MaterialTheme.typography.labelSmall,
@@ -1064,7 +1085,8 @@ private fun GroupHeaderRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .background(MaterialTheme.colorScheme.surfaceDim.copy(alpha = 0.96f)),
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)),
         horizontalArrangement = Arrangement.spacedBy(horizontalGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1232,31 +1254,27 @@ private fun CollapsedSeriesCell(
 @Composable
 private fun SeriesPlaceholderCell(
     title: String,
-    label: String,
-    accessibleRange: IntRange,
+    range: IntRange,
     expanded: Boolean,
     onClick: () -> Unit,
+    tint: Color,
     modifier: Modifier,
 ) {
+    val chevron = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(0.dp))
+            .clip(RoundedCornerShape(6.dp))
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = if (expanded) "折叠$title" else "展开$title",
                 onClick = onClick,
             )
             .semantics {
-                contentDescription = "${title}${accessibleRange.first}至${accessibleRange.last}"
+                contentDescription = "${title}${range.first}至${range.last}"
                 stateDescription = if (expanded) "已展开" else "已折叠"
             },
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.16f),
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = RoundedCornerShape(0.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            0.25.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        ),
+        color = Color.Transparent,
+        contentColor = tint,
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -1264,26 +1282,36 @@ private fun SeriesPlaceholderCell(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = label,
-                modifier = Modifier.fillMaxWidth(),
+                text = "${range.first}–${range.last}",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 7.sp,
-                    lineHeight = 8.sp,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
                 ),
-                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
             )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 6.sp,
-                    lineHeight = 7.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = tint,
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = chevron,
+                    contentDescription = null,
+                    modifier = Modifier.size(9.dp),
+                    tint = tint.copy(alpha = 0.85f),
+                )
+            }
         }
     }
 }
@@ -1635,19 +1663,19 @@ private fun GroupedPeriodicTableLayout(
                             if (group == 3 && period == 6) {
                                 SeriesPlaceholderCell(
                                     title = "镧系",
-                                    label = "57–71",
-                                    accessibleRange = 57..71,
+                                    range = 57..71,
                                     expanded = lanthanidesExpanded,
                                     onClick = onToggleLanthanides,
+                                    tint = ElementCategory.LANTHANIDE.color,
                                     modifier = Modifier.size(cellWidth, cellHeight),
                                 )
                             } else if (group == 3 && period == 7) {
                                 SeriesPlaceholderCell(
                                     title = "锕系",
-                                    label = "89–103",
-                                    accessibleRange = 89..103,
+                                    range = 89..103,
                                     expanded = actinidesExpanded,
                                     onClick = onToggleActinides,
+                                    tint = ElementCategory.ACTINIDE.color,
                                     modifier = Modifier.size(cellWidth, cellHeight),
                                 )
                             } else {
@@ -1948,52 +1976,35 @@ private fun PeriodicElementCell(
     highlighted: Boolean,
     compact: Boolean,
 ) {
+    val colors = MaterialTheme.colorScheme
     val categoryColor = if (element.category == ElementCategory.UNKNOWN) {
-        MaterialTheme.colorScheme.outline
+        colors.outline
     } else {
         element.category.color
     }
-    // Reference home table uses solid category-colour tiles with white ink.
-    // We keep the solid fills but pick the higher-contrast ink so the lighter
-    // swatches (amber, sky blue) stay readable.
-    val container = categoryColor
-    val ink = categoryInkColor(categoryColor)
-    val highlightRing = MaterialTheme.colorScheme.onSurface
+    // Reference style: a large, left-aligned symbol with the localised name
+    // underneath and a thin category-coloured underline at the foot of the
+    // cell, drawn straight onto the canvas rather than as a solid tile.
+    val symbolColor = colors.onSurface
+    val secondaryColor = colors.onSurfaceVariant
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.75f)
     val subtitle = metricValue(element, metric)
         ?.trim()
         ?.takeIf { it.isNotEmpty() && it != "—" }
     val textMeasurer = requireNotNull(LocalPeriodicTableTextMeasurer.current)
-    val numberStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = if (compact) 10.sp else 11.sp,
-        lineHeight = if (compact) 11.sp else 12.sp,
-        color = ink.copy(alpha = 0.82f),
+    val symbolBase = MaterialTheme.typography.headlineSmall.copy(
+        fontFamily = NunitoSymbol,
+        fontWeight = FontWeight.SemiBold,
+        color = symbolColor,
     )
-    val symbolStyle = if (compact) {
-        MaterialTheme.typography.labelMedium.copy(
-            fontFamily = NunitoSymbol,
-            fontSize = 22.sp,
-            lineHeight = 24.sp,
-            color = ink,
-            fontWeight = FontWeight.SemiBold,
-        )
-    } else {
-        MaterialTheme.typography.titleSmall.copy(
-            fontFamily = NunitoSymbol,
-            color = ink,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-    val nameStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = if (compact) 12.sp else 13.sp,
-        lineHeight = if (compact) 13.sp else 14.sp,
-        color = ink.copy(alpha = 0.9f),
+    val nameBase = MaterialTheme.typography.labelSmall.copy(color = secondaryColor)
+    val numberBase = MaterialTheme.typography.labelSmall.copy(
+        color = secondaryColor.copy(alpha = 0.85f),
     )
-    val subtitleStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = 7.sp,
-        lineHeight = 8.sp,
-        color = ink.copy(alpha = 0.72f),
+    val subtitleBase = MaterialTheme.typography.labelSmall.copy(
+        color = secondaryColor.copy(alpha = 0.7f),
     )
-    val horizontalInset = 1.dp
+    val padFraction = if (compact) 0.08f else 0.06f
     Canvas(
         modifier = modifier
             .combinedClickable(
@@ -2014,135 +2025,78 @@ private fun PeriodicElementCell(
                 )
             }
             .drawWithCache {
-                val inset = horizontalInset.toPx()
-                val availableTextWidth =
-                    (size.width - inset * 2f).roundToInt().coerceAtLeast(1)
-                // For the compact grid cells the available size can shrink to
-                // fit all 18 columns on a phone, so derive typography from the
-                // measured cell width instead of fixed sp values.
                 fun widthSp(fraction: Float) =
                     (size.width * fraction / density / fontScale).sp
-                val effectiveNumberStyle = if (compact) {
-                    numberStyle.copy(
-                        fontSize = widthSp(0.19f),
-                        lineHeight = widthSp(0.21f),
-                    )
-                } else {
-                    numberStyle
-                }
-                val effectiveSymbolStyle = if (compact) {
-                    symbolStyle.copy(
-                        fontSize = widthSp(0.46f),
-                        lineHeight = widthSp(0.50f),
-                    )
-                } else {
-                    symbolStyle
-                }
-                val effectiveNameStyle = if (compact) {
-                    nameStyle.copy(
-                        fontSize = widthSp(0.25f),
-                        lineHeight = widthSp(0.27f),
-                    )
-                } else {
-                    nameStyle
-                }
-                val effectiveSubtitleStyle = if (compact) {
-                    subtitleStyle.copy(
-                        fontSize = widthSp(0.15f),
-                        lineHeight = widthSp(0.17f),
-                    )
-                } else {
-                    subtitleStyle
-                }
+                val symbolStyle = symbolBase.copy(
+                    fontSize = widthSp(0.37f),
+                    lineHeight = widthSp(0.42f),
+                )
+                val nameStyle = nameBase.copy(
+                    fontSize = widthSp(0.165f),
+                    lineHeight = widthSp(0.20f),
+                )
+                val numberStyle = numberBase.copy(
+                    fontSize = widthSp(0.145f),
+                    lineHeight = widthSp(0.16f),
+                )
+                val subtitleStyle = subtitleBase.copy(
+                    fontSize = widthSp(0.12f),
+                    lineHeight = widthSp(0.13f),
+                )
                 fun measured(
                     text: String,
                     style: androidx.compose.ui.text.TextStyle,
-                    maxWidth: Int = availableTextWidth,
+                    maxWidth: Int,
                 ) = textMeasurer.measure(
                     text = text,
                     style = style,
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 1,
-                    constraints = Constraints(maxWidth = maxWidth),
+                    constraints = Constraints(maxWidth = maxWidth.coerceAtLeast(1)),
                 )
-
-                val numberLayout =
-                    measured(element.atomicNumber.toString(), effectiveNumberStyle)
+                val pad = size.width * padFraction
+                val contentWidth = (size.width - pad * 2f).roundToInt().coerceAtLeast(1)
+                val numberLayout = measured(
+                    element.atomicNumber.toString(),
+                    numberStyle,
+                    (size.width * 0.42f).roundToInt(),
+                )
+                val symbolLayout = measured(element.symbol, symbolStyle, contentWidth)
+                val nameLayout = measured(element.nameZh, nameStyle, contentWidth)
                 val subtitleLayout = subtitle?.let {
-                    measured(
-                        text = it,
-                        style = effectiveSubtitleStyle,
-                        maxWidth = maxOf(
-                            1,
-                            (size.width - numberLayout.size.width - inset * 3f).roundToInt(),
-                        ),
-                    )
+                    measured(it, subtitleStyle, (size.width * 0.55f).roundToInt())
                 }
-                val symbolLayout = measured(element.symbol, effectiveSymbolStyle)
-                val nameLayout = measured(element.nameZh, effectiveNameStyle)
-                val gapPx = if (compact) 0.75.dp.toPx() else 1.5.dp.toPx()
-                val cornerPx = (size.minDimension * 0.09f).coerceIn(1f, 2.5.dp.toPx())
-                val tileSize = Size(
-                    (size.width - gapPx * 2f).coerceAtLeast(0f),
-                    (size.height - gapPx * 2f).coerceAtLeast(0f),
-                )
-                val numberTop = gapPx + 0.5.dp.toPx()
-                val symbolOffset = if (compact) {
-                    (size.height * 0.05f)
-                } else {
-                    4.dp.toPx()
-                }
-                val nameBottom = gapPx + 1.dp.toPx()
+                val topPad = size.height * 0.055f
+                val underlineHeight = (size.height * 0.028f).coerceIn(2f, 4.dp.toPx())
+                val symbolTop = size.height * 0.30f
+                val nameTop = symbolTop + symbolLayout.size.height + size.height * 0.015f
+                val underlineY = size.height - underlineHeight - size.height * 0.07f
                 onDrawBehind {
-                    drawRoundRect(
-                        color = container,
-                        topLeft = Offset(gapPx, gapPx),
-                        size = tileSize,
-                        cornerRadius = CornerRadius(cornerPx, cornerPx),
-                    )
                     if (highlighted) {
                         drawRoundRect(
-                            color = highlightRing,
-                            topLeft = Offset(gapPx, gapPx),
-                            size = tileSize,
-                            cornerRadius = CornerRadius(cornerPx, cornerPx),
-                            style = Stroke(width = 2.dp.toPx()),
+                            color = symbolColor.copy(alpha = 0.10f),
+                            size = Size(size.width, size.height),
+                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
                         )
                     }
-                    drawText(numberLayout, topLeft = Offset(gapPx + inset, numberTop))
+                    drawText(numberLayout, topLeft = Offset(pad, topPad))
                     subtitleLayout?.let { layout ->
                         drawText(
                             layout,
-                            topLeft = Offset(
-                                size.width - gapPx - inset - layout.size.width,
-                                numberTop,
-                            ),
+                            topLeft = Offset(size.width - pad - layout.size.width, topPad),
                         )
                     }
-                    drawText(
-                        symbolLayout,
-                        topLeft = Offset(
-                            x = (size.width - symbolLayout.size.width) / 2f,
-                            y = (size.height - symbolLayout.size.height) / 2f - symbolOffset,
-                        ),
-                    )
-                    drawText(
-                        nameLayout,
-                        topLeft = Offset(
-                            x = (size.width - nameLayout.size.width) / 2f,
-                            y = size.height - nameLayout.size.height - nameBottom,
-                        ),
+                    drawText(symbolLayout, topLeft = Offset(pad, symbolTop))
+                    drawText(nameLayout, topLeft = Offset(pad, nameTop))
+                    drawRoundRect(
+                        color = categoryColor,
+                        topLeft = Offset(pad, underlineY),
+                        size = Size(size.width - pad * 2f, underlineHeight),
+                        cornerRadius = CornerRadius(underlineHeight / 2f, underlineHeight / 2f),
                     )
                 }
             },
     ) {}
-}
-
-private fun categoryInkColor(background: Color): Color {
-    val luminance = background.luminance()
-    val whiteContrast = 1.05f / (luminance + 0.05f)
-    val darkContrast = (luminance + 0.05f) / 0.05f
-    return if (whiteContrast >= darkContrast) Color.White else Color(0xFF14161A)
 }
 
 private fun chunkCellsHeight(metric: ElementCellMetric): Dp =

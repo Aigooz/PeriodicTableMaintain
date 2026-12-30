@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -26,44 +25,23 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
- * A quiet, data-first header wash: a faint vertical measurement grid, a single
- * bottom hairline, and one soft accent glow. Earlier versions drew drifting
- * dots and scan lines, which added motion noise over the table data.
+ * A flat, data-first header: no decorative grid or glow, only a single quiet
+ * bottom hairline so the colourful table below stays the only focal point.
  */
 @Composable
 internal fun PeriodicHeaderBackdrop(
     modifier: Modifier = Modifier,
-    accent: Color = Color(0xFFFFC857),
+    @Suppress("UNUSED_PARAMETER") accent: Color = Color(0xFFFFC857),
 ) {
     val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val ink = if (darkSurface) Color.White else Color.Black
+    val lineAlpha = if (darkSurface) 0.06f else 0.05f
     Canvas(modifier) {
-        val lineAlpha = if (darkSurface) 0.020f else 0.030f
-        val stepX = size.width / 18f
-        for (index in 0..18) {
-            val x = index * stepX
-            drawLine(
-                color = ink.copy(alpha = lineAlpha),
-                start = Offset(x, 0f),
-                end = Offset(x, size.height),
-                strokeWidth = 1f,
-            )
-        }
         drawLine(
-            color = ink.copy(alpha = lineAlpha * 2.4f),
+            color = ink.copy(alpha = lineAlpha),
             start = Offset(0f, size.height - 0.5.dp.toPx()),
             end = Offset(size.width, size.height - 0.5.dp.toPx()),
             strokeWidth = 1f,
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    accent.copy(alpha = if (darkSurface) 0.10f else 0.07f),
-                    Color.Transparent,
-                ),
-                center = Offset(size.width * 0.14f, 0f),
-                radius = size.width * 0.65f,
-            ),
         )
     }
 }
