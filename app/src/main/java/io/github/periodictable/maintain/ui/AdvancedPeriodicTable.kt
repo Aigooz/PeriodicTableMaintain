@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -1947,20 +1948,17 @@ private fun PeriodicElementCell(
     highlighted: Boolean,
     compact: Boolean,
 ) {
-    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val categoryColor = if (element.category == ElementCategory.UNKNOWN) {
         MaterialTheme.colorScheme.outline
     } else {
         element.category.color
     }
-    val container = categoryColor.copy(
-        alpha = when {
-            darkSurface && highlighted -> 0.30f
-            darkSurface -> 0.18f
-            highlighted -> 0.14f
-            else -> 0.08f
-        },
-    )
+    // Reference home table uses solid category-colour tiles with white ink.
+    // We keep the solid fills but pick the higher-contrast ink so the lighter
+    // swatches (amber, sky blue) stay readable.
+    val container = categoryColor
+    val ink = categoryInkColor(categoryColor)
+    val highlightRing = MaterialTheme.colorScheme.onSurface
     val subtitle = metricValue(element, metric)
         ?.trim()
         ?.takeIf { it.isNotEmpty() && it != "—" }
@@ -1968,34 +1966,33 @@ private fun PeriodicElementCell(
     val numberStyle = MaterialTheme.typography.labelSmall.copy(
         fontSize = if (compact) 10.sp else 11.sp,
         lineHeight = if (compact) 11.sp else 12.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = ink.copy(alpha = 0.82f),
     )
     val symbolStyle = if (compact) {
         MaterialTheme.typography.labelMedium.copy(
             fontFamily = NunitoSymbol,
             fontSize = 22.sp,
             lineHeight = 24.sp,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = ink,
             fontWeight = FontWeight.SemiBold,
         )
     } else {
         MaterialTheme.typography.titleSmall.copy(
             fontFamily = NunitoSymbol,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = ink,
             fontWeight = FontWeight.SemiBold,
         )
     }
     val nameStyle = MaterialTheme.typography.labelSmall.copy(
         fontSize = if (compact) 12.sp else 13.sp,
         lineHeight = if (compact) 13.sp else 14.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = ink.copy(alpha = 0.9f),
     )
     val subtitleStyle = MaterialTheme.typography.labelSmall.copy(
         fontSize = 7.sp,
         lineHeight = 8.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = ink.copy(alpha = 0.72f),
     )
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.10f)
     val horizontalInset = 1.dp
     Canvas(
         modifier = modifier
@@ -2083,34 +2080,41 @@ private fun PeriodicElementCell(
                 }
                 val symbolLayout = measured(element.symbol, effectiveSymbolStyle)
                 val nameLayout = measured(element.nameZh, effectiveNameStyle)
-                val numberTop = 0.5.dp.toPx()
+                val gapPx = if (compact) 0.75.dp.toPx() else 1.5.dp.toPx()
+                val cornerPx = (size.minDimension * 0.09f).coerceIn(1f, 2.5.dp.toPx())
+                val tileSize = Size(
+                    (size.width - gapPx * 2f).coerceAtLeast(0f),
+                    (size.height - gapPx * 2f).coerceAtLeast(0f),
+                )
+                val numberTop = gapPx + 0.5.dp.toPx()
                 val symbolOffset = if (compact) {
                     (size.height * 0.05f)
                 } else {
                     4.dp.toPx()
                 }
-                val nameBottom = 1.dp.toPx()
-                val underlineWidth = 2.dp.toPx()
+                val nameBottom = gapPx + 1.dp.toPx()
                 onDrawBehind {
-                    drawRect(color = container)
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, 0f),
-                        strokeWidth = 0.5.dp.toPx(),
+                    drawRoundRect(
+                        color = container,
+                        topLeft = Offset(gapPx, gapPx),
+                        size = tileSize,
+                        cornerRadius = CornerRadius(cornerPx, cornerPx),
                     )
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, 0f),
-                        end = Offset(0f, size.height),
-                        strokeWidth = 0.5.dp.toPx(),
-                    )
-                    drawText(numberLayout, topLeft = Offset(inset, numberTop))
+                    if (highlighted) {
+                        drawRoundRect(
+                            color = highlightRing,
+                            topLeft = Offset(gapPx, gapPx),
+                            size = tileSize,
+                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            style = Stroke(width = 2.dp.toPx()),
+                        )
+                    }
+                    drawText(numberLayout, topLeft = Offset(gapPx + inset, numberTop))
                     subtitleLayout?.let { layout ->
                         drawText(
                             layout,
                             topLeft = Offset(
-                                size.width - inset - layout.size.width,
+                                size.width - gapPx - inset - layout.size.width,
                                 numberTop,
                             ),
                         )
@@ -2129,15 +2133,16 @@ private fun PeriodicElementCell(
                             y = size.height - nameLayout.size.height - nameBottom,
                         ),
                     )
-                    drawLine(
-                        color = categoryColor,
-                        start = Offset(0f, size.height - 0.75.dp.toPx()),
-                        end = Offset(size.width, size.height - 0.75.dp.toPx()),
-                        strokeWidth = underlineWidth,
-                    )
                 }
             },
     ) {}
+}
+
+private fun categoryInkColor(background: Color): Color {
+    val luminance = background.luminance()
+    val whiteContrast = 1.05f / (luminance + 0.05f)
+    val darkContrast = (luminance + 0.05f) / 0.05f
+    return if (whiteContrast >= darkContrast) Color.White else Color(0xFF14161A)
 }
 
 private fun chunkCellsHeight(metric: ElementCellMetric): Dp =
