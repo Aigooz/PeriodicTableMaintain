@@ -396,11 +396,7 @@ private fun ToolsHubActionTile(
 
 @Composable
 private fun toolsHubSectionColor(section: ToolsHubSection): Color =
-    when (section) {
-        ToolsHubSection.FREQUENT -> MaterialTheme.colorScheme.primary
-        ToolsHubSection.CHEMISTRY -> MaterialTheme.colorScheme.secondary
-        ToolsHubSection.APPLICATION -> MaterialTheme.colorScheme.tertiary
-    }
+    MaterialTheme.colorScheme.primary
 
 private fun toolsHubIcon(destination: ToolsHubDestination): ImageVector =
     when (destination) {

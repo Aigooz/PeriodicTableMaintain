@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.periodictable.maintain"
         minSdk = 23
         targetSdk = 36
-        versionCode = 8
-        versionName = "2.1.3"
+        versionCode = 9
+        versionName = "2.1.4"
         buildConfigField("String", "UPDATE_REPOSITORY_OWNER", "\"Aigooz\"")
         buildConfigField("String", "UPDATE_REPOSITORY_NAME", "\"PeriodicTableMaintain\"")
         buildConfigField(

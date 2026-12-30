@@ -81,8 +81,8 @@ fun ChemistryScreen(
     }
     val focusManager = LocalFocusManager.current
     val largeText = usesLargeTextLayout(LocalDensity.current.fontScale)
-    val headerColor = Color(0xFF073F3B)
-    val headerContentColor = Color(0xFFF5FFFC)
+    val headerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val headerContentColor = MaterialTheme.colorScheme.onSurface
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -106,7 +106,7 @@ fun ChemistryScreen(
                             Icons.Default.Science,
                             contentDescription = null,
                             modifier = Modifier.size(28.dp),
-                            tint = Color(0xFFFFC857),
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -182,7 +182,7 @@ fun ChemistryScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = headerContentColor,
                         unfocusedTextColor = headerContentColor,
-                        cursorColor = Color(0xFFFFC857),
+                        cursorColor = MaterialTheme.colorScheme.primary,
                         focusedContainerColor = headerContentColor.copy(alpha = 0.12f),
                         unfocusedContainerColor = headerContentColor.copy(alpha = 0.10f),
                         focusedBorderColor = headerContentColor.copy(alpha = 0.82f),

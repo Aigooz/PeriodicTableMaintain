@@ -55,3 +55,10 @@
 ## 安全材料
 
 原始 APK、`REA_ARTIFACT/` 和解包目录可能包含 Firebase 配置、远程图片 token、个人联系方式和反编译代码。公开仓库或发布包不得原样包含这些材料；只交付脱敏结论、必要摘录和哈希。
+
+## 字体资源
+
+- Open Sans（`opensans_regular.ttf`、`opensans_medium.ttf`、`opensans_semi_bold.ttf`、`opensans_bold.ttf`）用于正文与界面文字，按 [SIL Open Font License 1.1](https://openfontlicense.org/) 分发。该字体取自原应用解包产物 `res/font/`，仅用于还原参考应用的中文/西文排版。
+- Nunito SemiBold（`nunito_semibold.ttf`）用于元素符号显示，按 [SIL Open Font License 1.1](https://openfontlicense.org/) 分发，来源同上。
+
+两套字体均为可自由再分发的开源字体；发布时如替换或新增字重，应同步更新本段并保留各自的许可证文本。

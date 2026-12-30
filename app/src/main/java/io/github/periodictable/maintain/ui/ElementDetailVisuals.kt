@@ -342,7 +342,7 @@ internal fun ElectronShellDiagram(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 shellRows.forEach { row ->
-                    val shellColor = electronShellColor(row.principalQuantumNumber - 1)
+                    val shellColor = electronShellColor(row.principalQuantumNumber - 1, accent)
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -455,7 +455,7 @@ internal fun ElectronShellDiagram(
                     ) {
                         Text(
                             text = row.label,
-                            color = electronShellColor(row.principalQuantumNumber - 1),
+                            color = electronShellColor(row.principalQuantumNumber - 1, accent),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                         )
@@ -911,18 +911,17 @@ private val NOBLE_GAS_ORBITAL_CONFIGURATIONS = mapOf(
         "6s2 4f14 5d10 6p6",
 )
 
-internal fun electronShellColor(index: Int): Color = ELECTRON_SHELL_COLORS[
-    Math.floorMod(index, ELECTRON_SHELL_COLORS.size)
-]
+/**
+ * A single-hue opacity ladder. Shells are distinguished by depth, not by hue,
+ * which keeps the electron diagram monochrome like the rest of the detail page.
+ */
+internal fun electronShellColor(index: Int, base: Color): Color {
+    val alpha = ELECTRON_SHELL_ALPHA[Math.floorMod(index, ELECTRON_SHELL_ALPHA.size)]
+    return base.copy(alpha = alpha)
+}
 
-private val ELECTRON_SHELL_COLORS = listOf(
-    Color(0xFFFF6B6B),
-    Color(0xFFFFB84D),
-    Color(0xFFFFE66D),
-    Color(0xFF80ED99),
-    Color(0xFF57CC99),
-    Color(0xFF4CC9F0),
-    Color(0xFFB69CFF),
+private val ELECTRON_SHELL_ALPHA = listOf(
+    1f, 0.90f, 0.78f, 0.66f, 0.56f, 0.48f, 0.42f,
 )
 
 @Composable

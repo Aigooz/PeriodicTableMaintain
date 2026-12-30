@@ -118,7 +118,7 @@ internal fun ElementInsightSection(
         index = DetailSectionKey.INSIGHT.index,
         title = "化学画像",
         subtitle = "把位置、电子结构、相态与丰度放在同一张速读面板",
-        accent = Color(0xFF0F9488),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Science,
     ) {
         FlowRow(
@@ -126,8 +126,8 @@ internal fun ElementInsightSection(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             InsightBadge("元素分类", element.category.displayName, element.category.color)
-            InsightBadge("周期", "${element.period}", Color(0xFF5577C9))
-            InsightBadge("区块", element.blockDisplay, Color(0xFF8A6DBD))
+            InsightBadge("周期", "${element.period}", MaterialTheme.colorScheme.onSurfaceVariant)
+            InsightBadge("区块", element.blockDisplay, MaterialTheme.colorScheme.onSurfaceVariant)
         }
         MiniPeriodicLocator(element, allElements)
         InsightRow("周期表位置", insight.position)
@@ -293,7 +293,7 @@ internal fun RelatedCompoundsSection(
         index = DetailSectionKey.COMPOUNDS.index,
         title = "相关化合物",
         subtitle = "从本地 72 项化学物质索引中按元素组成匹配",
-        accent = Color(0xFF4776C5),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Science,
     ) {
         if (related.isEmpty()) {
@@ -327,8 +327,8 @@ private fun RelatedCompoundRow(
     onCalculateFormula: (String) -> Unit,
 ) {
     val accent = when (compound.kind) {
-        CompoundKind.INORGANIC -> Color(0xFF2F73CC)
-        CompoundKind.ORGANIC -> Color(0xFF24885A)
+        CompoundKind.INORGANIC -> MaterialTheme.colorScheme.onSurface
+        CompoundKind.ORGANIC -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
         modifier = Modifier

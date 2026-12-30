@@ -45,6 +45,13 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.BubbleChart
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -551,11 +558,11 @@ private fun DetailSectionNavigator(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .padding(top = 14.dp, bottom = 8.dp),
+            .padding(top = 16.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = AppVisualTokens.PageGutter),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -571,26 +578,25 @@ private fun DetailSectionNavigator(
             )
         }
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 18.dp),
+            contentPadding = PaddingValues(horizontal = AppVisualTokens.PageGutter),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(targets, key = { it.key.name }) { target ->
-                val accent = detailNavigatorAccent(target.key)
                 Surface(
                     onClick = { onNavigate(target) },
-                    color = accent.copy(alpha = 0.10f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     shape = RoundedCornerShape(8.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             detailNavigatorIcon(target.key),
                             contentDescription = null,
-                            tint = accent,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
@@ -601,7 +607,7 @@ private fun DetailSectionNavigator(
                         )
                         Text(
                             target.key.index,
-                            color = accent.copy(alpha = 0.8f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                         )
@@ -612,26 +618,15 @@ private fun DetailSectionNavigator(
     }
 }
 
-private fun detailNavigatorAccent(key: DetailSectionKey): Color = when (key) {
-    DetailSectionKey.ELECTRON -> Color(0xFF9A7BFF)
-    DetailSectionKey.OVERVIEW -> Color(0xFF4FA3A8)
-    DetailSectionKey.PROPERTIES -> Color(0xFF4F8CEB)
-    DetailSectionKey.CRYSTAL -> Color(0xFF2A9D8F)
-    DetailSectionKey.SPECTRUM -> Color(0xFFB787FF)
-    DetailSectionKey.ISOTOPES -> Color(0xFF6B7FE8)
-    DetailSectionKey.SOURCES -> Color(0xFF9AA7B5)
-    else -> Color(0xFF8FA7BC)
-}
-
 private fun detailNavigatorIcon(key: DetailSectionKey): ImageVector = when (key) {
-    DetailSectionKey.ELECTRON -> Icons.Default.Science
-    DetailSectionKey.OVERVIEW -> Icons.Default.Info
-    DetailSectionKey.PROPERTIES -> Icons.Default.Thermostat
-    DetailSectionKey.CRYSTAL -> Icons.Default.GridView
-    DetailSectionKey.SPECTRUM -> Icons.Default.Science
-    DetailSectionKey.ISOTOPES -> Icons.Default.Science
-    DetailSectionKey.SOURCES -> Icons.Default.Info
-    else -> Icons.Default.Info
+    DetailSectionKey.ELECTRON -> Icons.Outlined.Science
+    DetailSectionKey.OVERVIEW -> Icons.Outlined.Info
+    DetailSectionKey.PROPERTIES -> Icons.Outlined.Thermostat
+    DetailSectionKey.CRYSTAL -> Icons.Outlined.GridView
+    DetailSectionKey.SPECTRUM -> Icons.Outlined.Waves
+    DetailSectionKey.ISOTOPES -> Icons.Outlined.BubbleChart
+    DetailSectionKey.SOURCES -> Icons.Outlined.Link
+    else -> Icons.Outlined.Info
 }
 
 internal fun predictionFieldLabel(flag: String): String = when (flag) {
@@ -820,8 +815,8 @@ private fun ElementHero(
                     Text(
                         element.symbol,
                         color = Color.White,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontFamily = NunitoSymbol),
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -844,8 +839,8 @@ private fun ElementHero(
                         Text(
                             element.symbol,
                             color = Color.White,
-                            style = MaterialTheme.typography.displayLarge,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.displayLarge.copy(fontFamily = NunitoSymbol),
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
                         Column(
@@ -1009,11 +1004,12 @@ private fun HeroMetric(label: String, value: String) {
 
 @Composable
 private fun ElectronSection(element: Element, neutronCount: Int?) {
+    val accent = MaterialTheme.colorScheme.primary
     DetailSection(
         index = DetailSectionKey.ELECTRON.index,
         title = "电子层结构",
         subtitle = "按主层与 s/p/d/f 亚层展示电子占据，不代表空间轨道形状",
-        accent = Color(0xFF7C5CFC),
+        accent = accent,
         icon = Icons.Default.Science,
     ) {
         ElectronShellDiagram(
@@ -1021,7 +1017,7 @@ private fun ElectronSection(element: Element, neutronCount: Int?) {
             atomicNumber = element.atomicNumber,
             electronConfiguration = element.electronConfiguration,
             neutronCount = neutronCount,
-            accent = Color(0xFF7C5CFC),
+            accent = accent,
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1029,9 +1025,8 @@ private fun ElectronSection(element: Element, neutronCount: Int?) {
         ) {
             shellNames.forEachIndexed { index, shellName ->
                 val count = element.electronShells.getOrNull(index) ?: return@forEachIndexed
-                val shellColor = electronShellColor(index)
                 Surface(
-                    color = shellColor.copy(alpha = 0.12f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     shape = RoundedCornerShape(6.dp),
                 ) {
@@ -1043,7 +1038,7 @@ private fun ElectronSection(element: Element, neutronCount: Int?) {
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
-                                .background(shellColor, androidx.compose.foundation.shape.CircleShape),
+                                .background(accent, androidx.compose.foundation.shape.CircleShape),
                         )
                         Text(
                             "$shellName 层  $count",
@@ -1057,12 +1052,12 @@ private fun ElectronSection(element: Element, neutronCount: Int?) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CountTile("电子", element.atomicNumber.toString(), Color(0xFF7C5CFC), Modifier.weight(1f))
-            CountTile("质子", element.atomicNumber.toString(), Color(0xFFE85D75), Modifier.weight(1f))
+            CountTile("电子", element.atomicNumber.toString(), accent, Modifier.weight(1f))
+            CountTile("质子", element.atomicNumber.toString(), accent, Modifier.weight(1f))
             CountTile(
                 "中子",
                 neutronCount?.toString() ?: "—",
-                Color(0xFF277DA1),
+                accent,
                 Modifier.weight(1f),
             )
         }
@@ -1109,7 +1104,7 @@ private fun OverviewSection(
         index = DetailSectionKey.OVERVIEW.index,
         title = "元素概览",
         subtitle = "名称、发现信息与标准状态",
-        accent = element.category.color,
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Info,
     ) {
         val alternativeNames = extendedProperties?.alternativeNames.orEmpty()
@@ -1163,7 +1158,7 @@ private fun PropertiesSection(
         index = DetailSectionKey.PROPERTIES.index,
         title = "基础物性",
         subtitle = "温度同时换算为摄氏与华氏温标",
-        accent = Color(0xFF18A999),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Thermostat,
     ) {
         PropertyList(
@@ -1196,7 +1191,7 @@ private fun ThermodynamicSection(
         index = DetailSectionKey.THERMODYNAMICS.index,
         title = "热力学与相态",
         subtitle = "标准状态及热学性质",
-        accent = Color(0xFFF39C12),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Waves,
     ) {
         Row(
@@ -1206,7 +1201,7 @@ private fun ThermodynamicSection(
         ) {
             PhaseVisual(
                 standardState = element.standardState,
-                accent = Color(0xFFF39C12),
+                accent = MaterialTheme.colorScheme.primary,
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1249,7 +1244,7 @@ private fun AtomicSection(
         index = DetailSectionKey.ATOMIC.index,
         title = "原子与化学性质",
         subtitle = "电子排布、氧化态与原子尺度",
-        accent = Color(0xFFE85D75),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Science,
     ) {
         PropertyList(
@@ -1276,14 +1271,14 @@ private fun CrystalSection(element: Element, properties: ElementProperties?, neu
         index = DetailSectionKey.CRYSTAL.index,
         title = "晶体与晶格",
         subtitle = "晶系、空间群与晶胞示意",
-        accent = Color(0xFF2A9D8F),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.GridView,
     ) {
         CrystalCellDiagram(
             crystalSystem = properties?.crystalSystem.orEmpty(),
             structureType = properties?.structureType.orEmpty(),
             standardState = element.standardState,
-            accent = Color(0xFF2A9D8F),
+            accent = MaterialTheme.colorScheme.primary,
         )
         val phase = phaseKind(element.standardState)
         val nonSolidReference = phase == PhaseKind.GAS || phase == PhaseKind.LIQUID
@@ -1342,7 +1337,7 @@ private fun SpectrumSection(
         index = DetailSectionKey.SPECTRUM.index,
         title = "发射光谱",
         subtitle = "按本地谱线数据绘制的可见光区参考",
-        accent = Color(0xFF8E5CF7),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Science,
     ) {
         EmissionSpectrum(linesNm = lines)
@@ -1379,7 +1374,7 @@ private fun ElectromagneticSection(
         index = DetailSectionKey.ELECTROMAGNETIC.index,
         title = "电磁性质",
         subtitle = "磁性、导电性与超导信息",
-        accent = Color(0xFF277DA1),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Waves,
     ) {
         PropertyList(
@@ -1430,7 +1425,7 @@ private fun MaterialPropertiesSection(extendedProperties: ElementExtendedPropert
         index = DetailSectionKey.MATERIAL.index,
         title = "材料与力学性质",
         subtitle = "硬度、弹性与工程参考值",
-        accent = Color(0xFF8B6B32),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Science,
     ) {
         PropertyList(
@@ -1485,7 +1480,7 @@ private fun ReactivitySection(
         index = DetailSectionKey.REACTIVITY.index,
         title = "电化学与反应性",
         subtitle = "氧化态、离子电荷与电极电位",
-        accent = Color(0xFFD7653A),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Science,
     ) {
         PropertyList(
@@ -1514,9 +1509,8 @@ private fun ReactivitySection(
             ) {
                 states.forEach { state ->
                     val color = when {
-                        state.startsWith("+") -> Color(0xFFE85D75)
-                        state.startsWith("-") -> Color(0xFF277DA1)
-                        else -> MaterialTheme.colorScheme.secondary
+                        state.startsWith("+") -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Box(
                         modifier = Modifier
@@ -1549,7 +1543,7 @@ private fun NuclearAndSafetySection(
         index = DetailSectionKey.NUCLEAR.index,
         title = "核性质与安全信息",
         subtitle = "半衰期、燃烧危害与 NFPA 标识",
-        accent = Color(0xFFA4443F),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.LocalFireDepartment,
     ) {
         PropertyList(
@@ -1655,7 +1649,7 @@ private fun PrevalenceSection(extendedProperties: ElementExtendedProperties?) {
         index = DetailSectionKey.PREVALENCE.index,
         title = "环境丰度",
         subtitle = "宇宙、太阳、地壳、海洋、陨石与人体中的含量",
-        accent = Color(0xFF34785B),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Public,
     ) {
         PropertyList(
@@ -1734,7 +1728,7 @@ private fun IsotopeSection(isotopes: List<Isotope>) {
         index = DetailSectionKey.ISOTOPES.index,
         title = "同位素",
         subtitle = "已清洗、可追溯的核素记录",
-        accent = Color(0xFF4F6BED),
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Science,
     ) {
         if (isotopes.isEmpty()) {
@@ -1838,7 +1832,7 @@ private fun SourceSection(
         index = DetailSectionKey.SOURCES.index,
         title = "数据与图片署名",
         subtitle = "离线数据边界与来源",
-        accent = MaterialTheme.colorScheme.secondary,
+        accent = MaterialTheme.colorScheme.primary,
         icon = Icons.Default.Info,
     ) {
         Text(
@@ -1926,9 +1920,9 @@ internal fun DetailSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, top = 15.dp, end = 18.dp, bottom = 14.dp),
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     index,
@@ -1942,7 +1936,7 @@ internal fun DetailSection(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .background(accent.copy(alpha = 0.14f), RoundedCornerShape(7.dp)),
+                        .background(accent.copy(alpha = 0.14f), RoundedCornerShape(6.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1976,7 +1970,7 @@ internal fun DetailSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             content()

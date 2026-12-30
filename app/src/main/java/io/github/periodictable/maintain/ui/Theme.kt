@@ -1,6 +1,7 @@
 package io.github.periodictable.maintain.ui
 
 import android.app.Activity
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -11,88 +12,111 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import io.github.periodictable.maintain.R
 
+/**
+ * Faces reproduced from the reference build: Open Sans carries body and UI text,
+ * Nunito SemiBold is reserved for element symbols.
+ */
+internal val OpenSans = FontFamily(
+    Font(R.font.opensans_regular, FontWeight.Normal),
+    Font(R.font.opensans_medium, FontWeight.Medium),
+    Font(R.font.opensans_semi_bold, FontWeight.SemiBold),
+    Font(R.font.opensans_bold, FontWeight.Bold),
+)
+
+internal val NunitoSymbol = FontFamily(
+    Font(R.font.nunito_semibold, FontWeight.SemiBold),
+)
+
+/**
+ * Neutral, near-monochrome schemes that mirror the reference app's dark-first
+ * language: a charcoal canvas, layered grey surfaces and a single near-white
+ * (dark) / near-ink (light) accent. Saturated colour is reserved for element
+ * category identification elsewhere in the UI.
+ */
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF8A5A12),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE4B4),
-    onPrimaryContainer = Color(0xFF321C00),
-    inversePrimary = Color(0xFFE2A83C),
-    secondary = Color(0xFF176D87),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCDE9F3),
-    onSecondaryContainer = Color(0xFF00323F),
-    tertiary = Color(0xFF2F6B3F),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFC9EFCF),
-    onTertiaryContainer = Color(0xFF06210F),
-    background = Color(0xFFF6F6F4),
-    onBackground = Color(0xFF111819),
+    primary = Color(0xFF424A56),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFDFE3E9),
+    onPrimaryContainer = Color(0xFF24272E),
+    inversePrimary = Color(0xFFC9D0DA),
+    secondary = Color(0xFF5A636F),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE7EAEE),
+    onSecondaryContainer = Color(0xFF24272E),
+    tertiary = Color(0xFF5A636F),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFE7EAEE),
+    onTertiaryContainer = Color(0xFF24272E),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF24272E),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF111819),
-    surfaceVariant = Color(0xFFE7E7E3),
-    onSurfaceVariant = Color(0xFF4B5A5C),
-    surfaceTint = Color(0xFF8A5A12),
-    inverseSurface = Color(0xFF26302F),
-    inverseOnSurface = Color(0xFFEDF3F1),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White,
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    outline = Color(0xFF7B8988),
-    outlineVariant = Color(0xFFCDD8D6),
+    onSurface = Color(0xFF24272E),
+    surfaceVariant = Color(0xFFE7E7E7),
+    onSurfaceVariant = Color(0xFF5A636F),
+    surfaceTint = Color(0xFF424A56),
+    inverseSurface = Color(0xFF31343D),
+    inverseOnSurface = Color(0xFFEDEFF2),
+    error = Color(0xFFB3261E),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
+    outline = Color(0xFF8A929C),
+    outlineVariant = Color(0xFFE0E2E6),
     scrim = Color.Black,
     surfaceBright = Color(0xFFFFFFFF),
-    surfaceDim = Color(0xFFD8D7D3),
-    surfaceContainer = Color(0xFFF0EFEC),
-    surfaceContainerHigh = Color(0xFFE9E7E3),
-    surfaceContainerHighest = Color(0xFFE3E1DC),
-    surfaceContainerLow = Color(0xFFF7F6F3),
+    surfaceDim = Color(0xFFDDDFE3),
+    surfaceContainer = Color(0xFFF3F4F6),
+    surfaceContainerHigh = Color(0xFFECEDF0),
+    surfaceContainerHighest = Color(0xFFE4E6EA),
+    surfaceContainerLow = Color(0xFFF8F9FA),
     surfaceContainerLowest = Color(0xFFFFFFFF),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFFFC24B),
-    onPrimary = Color(0xFF2A1E00),
-    primaryContainer = Color(0xFF3B301A),
-    onPrimaryContainer = Color(0xFFFFE1A6),
-    inversePrimary = Color(0xFF8A5A12),
-    secondary = Color(0xFF4FC3E8),
-    onSecondary = Color(0xFF00202B),
-    secondaryContainer = Color(0xFF11485C),
-    onSecondaryContainer = Color(0xFFBFE9F7),
-    tertiary = Color(0xFF6FD08E),
-    onTertiary = Color(0xFF00210F),
-    tertiaryContainer = Color(0xFF1C4B2C),
-    onTertiaryContainer = Color(0xFFBEF2C8),
-    background = Color(0xFF0F1216),
-    onBackground = Color(0xFFF2F4F7),
-    surface = Color(0xFF14181D),
-    onSurface = Color(0xFFF2F4F7),
-    surfaceVariant = Color(0xFF20262D),
-    onSurfaceVariant = Color(0xFFAEB7C2),
-    surfaceTint = Color(0xFFFFC24B),
+    primary = Color(0xFFF4F6F8),
+    onPrimary = Color(0xFF20242B),
+    primaryContainer = Color(0xFF383C46),
+    onPrimaryContainer = Color(0xFFEDEFF2),
+    inversePrimary = Color(0xFF424A56),
+    secondary = Color(0xFFC7CDD6),
+    onSecondary = Color(0xFF24272E),
+    secondaryContainer = Color(0xFF383C46),
+    onSecondaryContainer = Color(0xFFE4E7EC),
+    tertiary = Color(0xFFC7CDD6),
+    onTertiary = Color(0xFF24272E),
+    tertiaryContainer = Color(0xFF383C46),
+    onTertiaryContainer = Color(0xFFE4E7EC),
+    background = Color(0xFF20242B),
+    onBackground = Color(0xFFF4F6F8),
+    surface = Color(0xFF2A2E36),
+    onSurface = Color(0xFFF4F6F8),
+    surfaceVariant = Color(0xFF31343D),
+    onSurfaceVariant = Color(0xFFAEB6C2),
+    surfaceTint = Color(0xFFF4F6F8),
     inverseSurface = Color(0xFFE4E7EC),
-    inverseOnSurface = Color(0xFF23282E),
+    inverseOnSurface = Color(0xFF20242B),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    outline = Color(0xFF7C8794),
-    outlineVariant = Color(0xFF333C46),
+    outline = Color(0xFF6F7887),
+    outlineVariant = Color(0xFF3B404A),
     scrim = Color.Black,
-    surfaceBright = Color(0xFF3A434D),
-    surfaceDim = Color(0xFF0C0F13),
-    surfaceContainer = Color(0xFF171C22),
-    surfaceContainerHigh = Color(0xFF1E242B),
-    surfaceContainerHighest = Color(0xFF262D35),
-    surfaceContainerLow = Color(0xFF12161B),
-    surfaceContainerLowest = Color(0xFF0C0F13),
+    surfaceBright = Color(0xFF383C46),
+    surfaceDim = Color(0xFF191C21),
+    surfaceContainer = Color(0xFF2A2E36),
+    surfaceContainerHigh = Color(0xFF31343D),
+    surfaceContainerHighest = Color(0xFF383C46),
+    surfaceContainerLow = Color(0xFF24272E),
+    surfaceContainerLowest = Color(0xFF1A1D22),
 )
 
 private val AppShapes = Shapes(
@@ -119,89 +143,31 @@ internal object AppVisualTokens {
     val PageGutter = 16.dp
 }
 
+private fun baseText(size: Int, line: Int, weight: FontWeight) = TextStyle(
+    fontFamily = OpenSans,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    fontWeight = weight,
+    letterSpacing = 0.sp,
+    fontFeatureSettings = "tnum",
+)
+
 private val AppTypography = Typography().run {
     copy(
-        displayLarge = TextStyle(
-            fontSize = 52.sp,
-            lineHeight = 54.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.sp,
-        ),
-        displayMedium = TextStyle(
-            fontSize = 40.sp,
-            lineHeight = 44.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.sp,
-        ),
-        headlineLarge = TextStyle(
-            fontSize = 34.sp,
-            lineHeight = 38.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.sp,
-        ),
-        headlineMedium = TextStyle(
-            fontSize = 28.sp,
-            lineHeight = 32.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.sp,
-        ),
-        headlineSmall = TextStyle(
-            fontSize = 24.sp,
-            lineHeight = 30.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.sp,
-        ),
-        titleLarge = TextStyle(
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.sp,
-        ),
-        titleMedium = TextStyle(
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.sp,
-        ),
-        titleSmall = TextStyle(
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.sp,
-        ),
-        bodyLarge = TextStyle(
-            fontSize = 16.sp,
-            lineHeight = 24.sp,
-            letterSpacing = 0.sp,
-        ),
-        bodyMedium = TextStyle(
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            letterSpacing = 0.sp,
-        ),
-        bodySmall = TextStyle(
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-            letterSpacing = 0.sp,
-        ),
-        labelLarge = TextStyle(
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.sp,
-        ),
-        labelMedium = TextStyle(
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.sp,
-        ),
-        labelSmall = TextStyle(
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.sp,
-        ),
+        displayLarge = baseText(52, 54, FontWeight.Bold),
+        displayMedium = baseText(40, 44, FontWeight.Bold),
+        headlineLarge = baseText(34, 38, FontWeight.SemiBold),
+        headlineMedium = baseText(28, 32, FontWeight.SemiBold),
+        headlineSmall = baseText(24, 30, FontWeight.SemiBold),
+        titleLarge = baseText(22, 28, FontWeight.SemiBold),
+        titleMedium = baseText(18, 24, FontWeight.Medium),
+        titleSmall = baseText(15, 20, FontWeight.Medium),
+        bodyLarge = baseText(16, 24, FontWeight.Normal),
+        bodyMedium = baseText(14, 20, FontWeight.Normal),
+        bodySmall = baseText(12, 17, FontWeight.Normal),
+        labelLarge = baseText(14, 18, FontWeight.Medium),
+        labelMedium = baseText(12, 16, FontWeight.Medium),
+        labelSmall = baseText(11, 15, FontWeight.Medium),
     )
 }
 

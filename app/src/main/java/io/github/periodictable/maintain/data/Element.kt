@@ -2,21 +2,27 @@ package io.github.periodictable.maintain.data
 
 import androidx.compose.ui.graphics.Color
 
+/**
+ * Category fill colors mirror the reference app's legend palette
+ * (`cd/u1.java t(Context)` -> `R.color.cat1..cat11`, decoded from the shipped
+ * `colors.xml`). Using the original hues keeps the periodic grid recognisable
+ * while the rest of the app stays near-monochrome.
+ */
 enum class ElementCategory(
     val displayName: String,
     val shortLabel: String,
     val color: Color,
 ) {
-    ALKALI_METAL("碱金属", "碱金", Color(0xFFE65A73)),
-    ALKALINE_EARTH_METAL("碱土金属", "碱土", Color(0xFFE99A1C)),
-    TRANSITION_METAL("过渡金属", "过渡", Color(0xFF3D82E8)),
-    POST_TRANSITION_METAL("后过渡金属", "后过", Color(0xFF1CAAA0)),
-    METALLOID("类金属", "类金", Color(0xFF7C8FA3)),
-    REACTIVE_NONMETAL("非金属", "非金", Color(0xFF36A85B)),
-    NOBLE_GAS("稀有气体", "稀有", Color(0xFF8B6AD8)),
-    LANTHANIDE("镧系元素", "镧系", Color(0xFFA96E5B)),
-    ACTINIDE("锕系元素", "锕系", Color(0xFFBF8B24)),
-    UNKNOWN("性质待定", "待定", Color(0xFF829198)),
+    ALKALI_METAL("碱金属", "碱金", Color(0xFFCE2D4F)),          // cat3
+    ALKALINE_EARTH_METAL("碱土金属", "碱土", Color(0xFF20A4F3)), // cat1
+    TRANSITION_METAL("过渡金属", "过渡", Color(0xFFFF8600)),      // cat5
+    POST_TRANSITION_METAL("后过渡金属", "后过", Color(0xFF006DA1)), // cat7
+    METALLOID("类金属", "类金", Color(0xFFC41E3D)),              // cat9
+    REACTIVE_NONMETAL("非金属", "非金", Color(0xFFFAA916)),      // cat2
+    NOBLE_GAS("稀有气体", "稀有", Color(0xFF662E9B)),           // cat6
+    LANTHANIDE("镧系元素", "镧系", Color(0xFFD84A05)),           // cat8
+    ACTINIDE("锕系元素", "锕系", Color(0xFF52713F)),             // cat10
+    UNKNOWN("性质待定", "待定", Color(0xFF717886)),             // cat20 neutral
     ;
 
     companion object {

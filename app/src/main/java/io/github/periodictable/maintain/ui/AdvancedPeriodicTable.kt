@@ -1895,8 +1895,8 @@ private fun RankedPeriodicTableLayout(
                     ) {
                         Text(
                             text = element.symbol,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = NunitoSymbol),
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
                     }
@@ -1955,10 +1955,10 @@ private fun PeriodicElementCell(
     }
     val container = categoryColor.copy(
         alpha = when {
-            darkSurface && highlighted -> 0.22f
-            darkSurface -> 0.12f
-            highlighted -> 0.09f
-            else -> 0.045f
+            darkSurface && highlighted -> 0.30f
+            darkSurface -> 0.18f
+            highlighted -> 0.14f
+            else -> 0.08f
         },
     )
     val subtitle = metricValue(element, metric)
@@ -1972,6 +1972,7 @@ private fun PeriodicElementCell(
     )
     val symbolStyle = if (compact) {
         MaterialTheme.typography.labelMedium.copy(
+            fontFamily = NunitoSymbol,
             fontSize = 22.sp,
             lineHeight = 24.sp,
             color = MaterialTheme.colorScheme.onSurface,
@@ -1979,6 +1980,7 @@ private fun PeriodicElementCell(
         )
     } else {
         MaterialTheme.typography.titleSmall.copy(
+            fontFamily = NunitoSymbol,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
         )
